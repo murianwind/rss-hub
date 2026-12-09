@@ -1,16 +1,21 @@
 """44_upload_guard.feature: 업로드 크기 제한."""
 
+import asyncio
+import gc
+import os
 from types import SimpleNamespace
 
 import pytest
 from pytest_bdd import given, parsers, then, when
+from starlette.requests import Request
 
+from rss_hub.web.uploads import UploadRejected, read_upload_form
 from tests.bdd.binding import bind
 from tests.fakes.viewer_world import open_world
 from tests.keywords.browser import BROWSER
 from tests.keywords.page import text_of
 
-bind(globals(), "44_upload_guard.feature", [f"UPL-{n:02d}" for n in range(1, 4)])
+bind(globals(), "44_upload_guard.feature", [f"UPL-{n:02d}" for n in range(1, 6)])
 
 SCREENS = {
     "백업 복원": ("/backup/restore", "rss_hub.web.backup", "MAX_BACKUP_BYTES"),
@@ -40,7 +45,7 @@ def _started(world):
 def _tiny_limit(monkeypatch, screen):
     _, module, limit = SCREENS[screen]
     monkeypatch.setattr(f"{module}.{limit}", 10)
-    monkeypatch.setattr(f"{module}.UPLOAD_OVERHEAD", 10)
+    monkeypatch.setattr("rss_hub.web.uploads.UPLOAD_OVERHEAD", 10)
 
 
 @when(parsers.parse('길이 머리글이 "{value}"인 요청으로 "{screen}"에 올린다'))
@@ -77,3 +82,62 @@ def _bad_length_refused(ctx):
 @then("응답은 413이고 파일이 너무 크다는 안내가 있다")
 def _too_large(ctx):
     assert ctx.response.status_code == 413 and "파일이 너무 큼" in text_of(ctx.response)
+
+
+@when(parsers.parse('길이 머리글이 한도보다 {extra:d}바이트 큰 요청으로 "{screen}"에 올린다'))
+def _at_the_limit(world, ctx, extra, screen):
+    limit = 10 + 10  # 줄여 둔 파일 한도와 멀티파트 몫
+    ctx.response = world.client.post(
+        SCREENS[screen][0],
+        content=b"x" * limit,
+        headers={**MULTIPART, "content-length": str(limit + extra)},
+    )
+
+
+@then("응답은 413이다")
+def _is_413(ctx):
+    assert ctx.response.status_code == 413
+
+
+@then("응답은 413이 아니다")
+def _is_not_413(ctx):
+    assert ctx.response.status_code != 413
+
+
+def _open_files() -> int:
+    return len(os.listdir("/proc/self/fd"))
+
+
+async def _rejected_big_upload(limit: int) -> None:
+    head = (
+        b'--xyz\r\nContent-Disposition: form-data; name="file"; filename="a.bin"\r\n'
+        b"Content-Type: application/octet-stream\r\n\r\n"
+    )
+    chunks = iter([head, *[b"x" * 500_000] * 6])  # 닫는 경계 없이 3MB
+
+    async def receive():
+        return {"type": "http.request", "body": next(chunks), "more_body": True}
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/x",
+        "query_string": b"",
+        "headers": [(b"content-type", b"multipart/form-data; boundary=xyz")],
+    }
+    with pytest.raises(UploadRejected):
+        await read_upload_form(Request(scope, receive), limit, max_files=1)
+
+
+@when("파일 부분이 임시 파일로 넘어갈 만큼 큰 본문을 한도에서 여러 번 거부당한다")
+def _reject_big_bodies(ctx):
+    gc.collect()
+    ctx.before = _open_files()
+    for _ in range(10):
+        asyncio.run(_rejected_big_upload(2_000_000 - 200_000))  # 한도(멀티파트 몫 포함)는 2MB
+
+
+@then("열린 파일의 수는 늘지 않았다")
+def _no_leftover_files(ctx):
+    gc.collect()
+    assert _open_files() == ctx.before

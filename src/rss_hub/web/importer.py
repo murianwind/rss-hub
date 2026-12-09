@@ -17,7 +17,6 @@ from rss_hub.services.importer import ImportChoices, ImportService, PreviewExpir
 from rss_hub.web.uploads import BAD_LENGTH, UploadRejected, read_upload_form
 
 # 멀티파트 형식의 머리말과 경계 문자열 몫으로 5MB에 더해 주는 여유
-UPLOAD_OVERHEAD = 200_000
 TOO_LARGE = "파일이 너무 큼(최대 5MB)"
 NO_FILE = "파일을 선택해 주세요"
 
@@ -41,9 +40,7 @@ def build_import_router(importer: ImportService, templates: Jinja2Templates) -> 
     @router.post("/import/preview", response_class=HTMLResponse)
     async def preview(request: Request) -> Response:
         try:
-            form = await read_upload_form(
-                request, MAX_UPLOAD_BYTES + UPLOAD_OVERHEAD, max_files=1, max_fields=20
-            )
+            form = await read_upload_form(request, MAX_UPLOAD_BYTES, max_files=1, max_fields=20)
         except UploadRejected as rejected:
             if rejected.too_large:
                 return page(request, error=TOO_LARGE, status_code=413)

@@ -11,6 +11,7 @@ from starlette.datastructures import FormData
 from starlette.requests import Request
 from starlette.types import Message, Receive
 
+UPLOAD_OVERHEAD = 200_000  # 멀티파트 머리말과 경계 문자열 몫
 BAD_LENGTH = "요청 길이 머리글이 올바르지 않음"
 
 
@@ -31,8 +32,9 @@ def _declared_length(request: Request) -> int:
     return int(raw)
 
 
-async def read_upload_form(request: Request, limit: int, **options: Any) -> FormData:
-    """본문이 limit바이트를 넘지 않을 때만 양식으로 읽는다. 넘으면 UploadRejected."""
+async def read_upload_form(request: Request, max_file_bytes: int, **options: Any) -> FormData:
+    """본문이 파일 한도(와 멀티파트 몫)를 넘지 않을 때만 양식으로 읽는다. 넘으면 UploadRejected."""
+    limit = max_file_bytes + UPLOAD_OVERHEAD
     if _declared_length(request) > limit:
         raise UploadRejected(too_large=True)
 
