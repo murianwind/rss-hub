@@ -21,7 +21,7 @@ dev = [
     "pytest-cov==7.1.0",
     "pytest-xdist==3.8.0",  # make test와 CI가 시험을 여러 프로세스로 나눠 돌린다(-n auto)
     "gherkin-official==43.1.0",  # tests/bdd/binding.py가 직접 사용
-    "httpx2==2.16.0",  # FastAPI TestClient (starlette가 httpx 대신 httpx2를 권장)
+    "httpx2==2.18.0",  # FastAPI TestClient (starlette가 httpx 대신 httpx2를 권장)
     "ruff==0.17.6",
     "mypy==2.4.1",
     "vulture==2.16",
