@@ -13,8 +13,8 @@ from starlette.datastructures import UploadFile
 
 from rss_hub.domain.backup import MAX_BACKUP_BYTES, BackupError
 from rss_hub.services.backup import BackupService
+from rss_hub.web.uploads import BAD_LENGTH, UploadRejected, read_upload_form
 
-UPLOAD_OVERHEAD = 200_000  # 멀티파트 머리말과 경계 문자열 몫
 TOO_LARGE = "파일이 너무 큼(최대 100MB)"
 NO_FILE = "파일을 선택해 주세요"
 NOT_CONFIRMED = "현재 데이터가 모두 바뀐다는 확인 표시가 필요함"
@@ -48,10 +48,12 @@ def build_backup_router(service: BackupService, templates: Jinja2Templates) -> A
 
     @router.post("/backup/restore", response_class=HTMLResponse)
     async def restore(request: Request) -> Response:
-        declared = int(request.headers.get("content-length") or 0)
-        if declared > MAX_BACKUP_BYTES + UPLOAD_OVERHEAD:
-            return result_page(request, error=TOO_LARGE, status_code=413)
-        form = await request.form(max_files=1, max_fields=10)
+        try:
+            form = await read_upload_form(request, MAX_BACKUP_BYTES, max_files=1, max_fields=10)
+        except UploadRejected as rejected:
+            if rejected.too_large:
+                return result_page(request, error=TOO_LARGE, status_code=413)
+            return result_page(request, error=BAD_LENGTH, status_code=400)
         try:
             if form.get("confirm") != "yes":
                 return result_page(request, error=NOT_CONFIRMED, status_code=400)

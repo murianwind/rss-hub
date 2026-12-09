@@ -14,9 +14,9 @@ from starlette.datastructures import UploadFile
 
 from rss_hub.domain.importing import MAX_UPLOAD_BYTES, PRESETS, STATUS_NEW, ImportFileError
 from rss_hub.services.importer import ImportChoices, ImportService, PreviewExpired
+from rss_hub.web.uploads import BAD_LENGTH, UploadRejected, read_upload_form
 
 # 멀티파트 형식의 머리말과 경계 문자열 몫으로 5MB에 더해 주는 여유
-UPLOAD_OVERHEAD = 200_000
 TOO_LARGE = "파일이 너무 큼(최대 5MB)"
 NO_FILE = "파일을 선택해 주세요"
 
@@ -39,10 +39,12 @@ def build_import_router(importer: ImportService, templates: Jinja2Templates) -> 
 
     @router.post("/import/preview", response_class=HTMLResponse)
     async def preview(request: Request) -> Response:
-        declared = int(request.headers.get("content-length") or 0)
-        if declared > MAX_UPLOAD_BYTES + UPLOAD_OVERHEAD:
-            return page(request, error=TOO_LARGE, status_code=413)
-        form = await request.form(max_files=1, max_fields=20)
+        try:
+            form = await read_upload_form(request, MAX_UPLOAD_BYTES, max_files=1, max_fields=20)
+        except UploadRejected as rejected:
+            if rejected.too_large:
+                return page(request, error=TOO_LARGE, status_code=413)
+            return page(request, error=BAD_LENGTH, status_code=400)
         try:
             upload = form.get("file")
             if not isinstance(upload, UploadFile) or not upload.filename:
