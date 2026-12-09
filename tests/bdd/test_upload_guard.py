@@ -84,14 +84,25 @@ def _too_large(ctx):
     assert ctx.response.status_code == 413 and "파일이 너무 큼" in text_of(ctx.response)
 
 
-@when(parsers.parse('길이 머리글이 한도보다 {extra:d}바이트 큰 요청으로 "{screen}"에 올린다'))
-def _at_the_limit(world, ctx, extra, screen):
-    limit = 10 + 10  # 줄여 둔 파일 한도와 멀티파트 몫
-    ctx.response = world.client.post(
-        SCREENS[screen][0],
-        content=b"x" * limit,
-        headers={**MULTIPART, "content-length": str(limit + extra)},
+def _small_upload(world, screen):
+    """작은 파일을 올리는 요청(복원은 확인 표시와 함께)."""
+    data = {"confirm": "yes"} if screen == "백업 복원" else None
+    return world.client.build_request(
+        "POST", SCREENS[screen][0], files={"file": ("a.txt", b"x")}, data=data, headers=BROWSER
     )
+
+
+@given(parsers.parse('"{screen}"의 한도가 올릴 요청의 크기보다 {short:d}바이트 작다'))
+def _limit_just_under(world, monkeypatch, screen, short):
+    size = int(_small_upload(world, screen).headers["content-length"])
+    _, module, limit = SCREENS[screen]
+    monkeypatch.setattr(f"{module}.{limit}", 10)
+    monkeypatch.setattr("rss_hub.web.uploads.UPLOAD_OVERHEAD", size - short - 10)
+
+
+@when(parsers.parse('작은 파일을 "{screen}"에 올린다'))
+def _upload_small(world, ctx, screen):
+    ctx.response = world.client.send(_small_upload(world, screen))
 
 
 @then("응답은 413이다")
@@ -99,12 +110,15 @@ def _is_413(ctx):
     assert ctx.response.status_code == 413
 
 
-@then("응답은 413이 아니다")
-def _is_not_413(ctx):
-    assert ctx.response.status_code != 413
+@then("응답은 크기 때문에 거부되지 않고 파일 내용 검사로 넘어간다")
+def _not_refused_for_size(ctx):
+    # 내용이 올바른 파일이 아니라서 400이지만, 크기 안내가 아니라 내용에 대한 안내여야 한다
+    assert ctx.response.status_code == 400 and "파일이 너무 큼" not in text_of(ctx.response)
 
 
 def _open_files() -> int:
+    if not os.path.isdir("/proc/self/fd"):
+        pytest.skip("열린 파일 수를 세는 /proc/self/fd가 있는 환경(Linux)에서만 확인한다")
     return len(os.listdir("/proc/self/fd"))
 
 
