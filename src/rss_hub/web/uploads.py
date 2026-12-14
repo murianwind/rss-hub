@@ -12,6 +12,7 @@ from starlette.requests import Request
 from starlette.types import Message, Receive
 
 UPLOAD_OVERHEAD = 200_000  # 멀티파트 머리말과 경계 문자열 몫
+MAX_LENGTH_DIGITS = 18  # 10**18바이트는 어떤 한도보다 크다
 BAD_LENGTH = "요청 길이 머리글이 올바르지 않음"
 
 
@@ -29,7 +30,12 @@ def _declared_length(request: Request) -> int:
         return 0
     if not (raw.isascii() and raw.isdigit()):
         raise UploadRejected(too_large=False)
-    return int(raw)
+    digits = raw.lstrip("0")  # 앞의 0은 값이 아니다("0001"은 1)
+    if (
+        len(digits) > MAX_LENGTH_DIGITS
+    ):  # 어떤 한도보다 크다(아주 긴 숫자는 int() 변환 한도에도 걸린다)
+        raise UploadRejected(too_large=True)
+    return int(digits or "0")
 
 
 async def read_upload_form(request: Request, max_file_bytes: int, **options: Any) -> FormData:
