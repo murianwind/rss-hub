@@ -30,11 +30,12 @@ def _declared_length(request: Request) -> int:
         return 0
     if not (raw.isascii() and raw.isdigit()):
         raise UploadRejected(too_large=False)
+    digits = raw.lstrip("0")  # 앞의 0은 값이 아니다("0001"은 1)
     if (
-        len(raw) > MAX_LENGTH_DIGITS
-    ):  # 어떤 한도보다 크다. 아주 긴 숫자는 int() 변환 한도에도 걸린다
+        len(digits) > MAX_LENGTH_DIGITS
+    ):  # 어떤 한도보다 크다(아주 긴 숫자는 int() 변환 한도에도 걸린다)
         raise UploadRejected(too_large=True)
-    return int(raw)
+    return int(digits or "0")
 
 
 async def read_upload_form(request: Request, max_file_bytes: int, **options: Any) -> FormData:

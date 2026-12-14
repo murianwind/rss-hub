@@ -15,7 +15,7 @@ from tests.fakes.viewer_world import open_world
 from tests.keywords.browser import BROWSER
 from tests.keywords.page import text_of
 
-bind(globals(), "44_upload_guard.feature", [f"UPL-{n:02d}" for n in range(1, 7)])
+bind(globals(), "44_upload_guard.feature", [f"UPL-{n:02d}" for n in range(1, 8)])
 
 SCREENS = {
     "백업 복원": ("/backup/restore", "rss_hub.web.backup", "MAX_BACKUP_BYTES"),
@@ -162,3 +162,10 @@ def _many_digits(world, ctx, digits, screen):
     ctx.response = world.client.post(
         SCREENS[screen][0], content=b"x", headers={**MULTIPART, "content-length": "9" * digits}
     )
+
+
+@when(parsers.parse('올릴 요청의 크기 앞에 0을 {zeros:d}개 붙인 길이 머리글로 "{screen}"에 올린다'))
+def _leading_zeros(world, ctx, zeros, screen):
+    request = _small_upload(world, screen)
+    request.headers["content-length"] = "0" * zeros + request.headers["content-length"]
+    ctx.response = world.client.send(request)
