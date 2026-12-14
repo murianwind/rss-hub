@@ -15,7 +15,7 @@ from tests.fakes.viewer_world import open_world
 from tests.keywords.browser import BROWSER
 from tests.keywords.page import text_of
 
-bind(globals(), "44_upload_guard.feature", [f"UPL-{n:02d}" for n in range(1, 6)])
+bind(globals(), "44_upload_guard.feature", [f"UPL-{n:02d}" for n in range(1, 7)])
 
 SCREENS = {
     "백업 복원": ("/backup/restore", "rss_hub.web.backup", "MAX_BACKUP_BYTES"),
@@ -155,3 +155,10 @@ def _reject_big_bodies(ctx):
 def _no_leftover_files(ctx):
     gc.collect()
     assert _open_files() == ctx.before
+
+
+@when(parsers.parse('자릿수가 {digits:d}인 길이 머리글로 "{screen}"에 올린다'))
+def _many_digits(world, ctx, digits, screen):
+    ctx.response = world.client.post(
+        SCREENS[screen][0], content=b"x", headers={**MULTIPART, "content-length": "9" * digits}
+    )
