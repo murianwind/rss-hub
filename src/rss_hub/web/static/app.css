@@ -486,6 +486,11 @@ input[readonly] { background: var(--panel); color: var(--muted); cursor: default
 .wh-row:last-child { border-bottom: 0; }
 .wh-row .wh-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .wh-row form { margin: 0; }
+.wh-row a.button { border-color: var(--line); background: var(--panel); color: var(--fg); }
+.wh-edit { padding: 8px 10px 10px; border-bottom: 1px solid var(--line-soft); background: var(--accent-soft); }
+.wh-edit:last-child { border-bottom: 0; }
+.wh-edit form { margin: 0; }
+.wh-edit .btn-cell { display: flex; gap: 6px; }
 .key-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
 .key-row form { margin: 0; display: flex; gap: 8px; align-items: center; }
 .key-row .key-save { flex: 1 1 320px; }
