@@ -62,3 +62,9 @@ Feature: 웹훅 수정: 등록한 웹훅의 이름과 주소를 바꾼다
     Then 웹훅 목록은 "dev, OTT"이다
     And 웹훅 "dev"의 주소는 처음 등록한 주소 그대로이다
     And 변경 이력에 웹훅 수정은 남지 않는다
+
+  @WHE-08
+  Scenario: 지금과 같은 주소를 다시 넣고 저장하면 변경 이력을 남기지 않는다
+    When 웹훅 "dev"를 이름 "dev", 주소 "https://discord.com/api/webhooks/1/DEVTOKEN"으로 수정한다
+    Then 웹훅 목록은 "dev, OTT"이다
+    And 변경 이력에 웹훅 수정은 남지 않는다

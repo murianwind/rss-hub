@@ -5,11 +5,15 @@ from types import SimpleNamespace
 import pytest
 from pytest_bdd import given, parsers, then, when
 
+from rss_hub.storage.feeds import FeedRepository
 from tests.bdd.binding import bind
 from tests.fakes.collect_env import CollectEnv
 from tests.fakes.entries import today
+from tests.fakes.feed_fetcher import FakeFeedFetcher
+from tests.fakes.web_parts import start_app
+from tests.keywords.browser import post
 
-bind(globals(), "46_feed_error_alerts.feature", [f"FEA-{n:02d}" for n in range(1, 9)])
+bind(globals(), "46_feed_error_alerts.feature", [f"FEA-{n:02d}" for n in range(1, 13)])
 
 SYSTEM_WEBHOOK = "https://discord.com/api/webhooks/111/SYSTEMTOKEN"
 
@@ -97,6 +101,57 @@ def _succeed(env, ctx, name):
     feed_id, url = ctx.feeds[name]
     env.fetcher.serve(url, today(1))
     env.collect(feed_id)
+
+
+@given(parsers.parse('{hours:d}시간 뒤 피드 "{name}"의 점검이 성공했다'))
+@when(parsers.parse('{hours:d}시간 뒤 피드 "{name}"의 점검이 성공한다'))
+def _succeed_later(env, ctx, hours, name):
+    env.clock.advance(hours=hours)
+    _succeed(env, ctx, name)
+
+
+@given(parsers.parse('피드 "{name}"의 주소를 바꿨다'))
+def _change_url(env, ctx, name):
+    feed_id, old = ctx.feeds[name]
+    new = old.replace("/rss", "/feed.xml")
+    assert env.feeds.change_feed_url(feed_id, new)
+    ctx.feeds[name] = (feed_id, new)
+
+
+@pytest.fixture
+def web(tmp_path):
+    fetcher = FakeFeedFetcher()
+    (tmp_path / "web").mkdir()
+    parts, client = start_app(tmp_path / "web", feed_fetcher=fetcher)
+    with client:
+        yield SimpleNamespace(parts=parts, client=client, fetcher=fetcher, feed=None, url=None)
+
+
+@given("화면에서 연속 2회 실패한 피드가 있고 시스템 알림 웹훅이 지정되어 있다")
+def _web_feed(web):
+    settings = web.parts.settings
+    settings.set_webhook_roles(
+        default_id=None, system_id=settings.add_webhook("시스템", SYSTEM_WEBHOOK)
+    )
+    web.url = "https://w.example.com/rss"
+    web.feed = FeedRepository(web.parts.db, web.parts.clock).add(web.url, "화면 피드")
+    feeds = FeedRepository(web.parts.db, web.parts.clock)
+    for _ in range(2):
+        feeds.record_failure(web.feed, "HTTP 500")
+
+
+@when('그 피드를 "지금 다시 읽기"로 읽었는데 실패한다')
+def _web_refresh(web):
+    web.fetcher.fail(web.url, "HTTP 500")
+    response = post(SimpleNamespace(client=web.client), f"/feeds/{web.feed}/refresh")
+    assert response.json()["ok"] is False
+
+
+@then('시스템 알림 웹훅으로 그 피드의 "연속 3회" 오류 알림 1건이 간다')
+def _web_alert(web):
+    sent = [c for c in web.parts.sender.calls if c.url == SYSTEM_WEBHOOK]
+    assert len(sent) == 1
+    assert "화면 피드" in sent[0].content and "연속 3회" in sent[0].content
 
 
 @then(parsers.parse("시스템 알림은 {count:d}건이다"))

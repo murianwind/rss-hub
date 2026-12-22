@@ -11,7 +11,7 @@ from tests.bdd.binding import bind
 from tests.keywords.browser import BROWSER, post
 from tests.keywords.page import text_of
 
-bind(globals(), "45_webhook_edit.feature", [f"WHE-{n:02d}" for n in range(1, 8)])
+bind(globals(), "45_webhook_edit.feature", [f"WHE-{n:02d}" for n in range(1, 9)])
 
 FIRST_URLS = {
     "dev": "https://discord.com/api/webhooks/1/DEVTOKEN",

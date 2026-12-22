@@ -450,8 +450,11 @@ class SettingsService:
                 if row is None:
                     return False
                 conn.execute("UPDATE webhooks SET name = ? WHERE id = ?", (clean_name, webhook_id))
+                secret_key = _webhook_secret_key(webhook_id)
+                if clean_url == self._secret(conn, secret_key):
+                    clean_url = None  # 지금 주소와 같으면 바꾼 것이 아니다
                 if clean_url is not None:
-                    self._write_secret(conn, _webhook_secret_key(webhook_id), clean_url)
+                    self._write_secret(conn, secret_key, clean_url)
                 changes = []
                 if clean_name != row["name"]:
                     changes.append(f"이름 '{clean_name}'")
