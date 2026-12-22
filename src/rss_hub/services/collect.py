@@ -27,6 +27,7 @@ from rss_hub.domain.schedule import (
 from rss_hub.services.activity_log import NO_ACTIVITY, ActivityRecorder
 from rss_hub.services.clock import Clock
 from rss_hub.services.error_log import NO_ERRORS, ErrorRecorder
+from rss_hub.services.feed_alerts import FeedAlerts
 from rss_hub.services.page_source import PageFeedSource
 from rss_hub.services.ports import FeedFetcher, FetchError
 from rss_hub.services.settings import AppSettings, SettingsService
@@ -72,7 +73,9 @@ class CollectService:
         progress: Callable[[int, int], None] = lambda done, total: None,
         errors: ErrorRecorder = NO_ERRORS,
         activity: ActivityRecorder = NO_ACTIVITY,
+        feed_alerts: FeedAlerts | None = None,
     ) -> None:
+        self._feed_alerts = feed_alerts
         self._errors = errors
         self._activity = activity
         self._progress = progress
@@ -138,6 +141,7 @@ class CollectService:
                     KIND_COLLECT, feed.name, describe_fetch_failure(error.reason), error.reason
                 )
                 failed.append((feed.id, error.reason))
+                self._alert_failure(feed, error.reason)
             except Exception as error:  # 한 피드의 예상 못한 오류가 슬롯 전체를 막지 않게 한다
                 logger.exception("피드 점검 중 예상하지 못한 오류: feed_id=%s", feed.id)
                 self._feeds.record_failure(feed.id, type(error).__name__)
@@ -148,7 +152,10 @@ class CollectService:
                     KIND_COLLECT, feed.name, type(error).__name__, f"예상하지 못한 오류: {error}"
                 )
                 failed.append((feed.id, type(error).__name__))
+                self._alert_failure(feed, type(error).__name__)
             else:
+                if self._feed_alerts is not None:
+                    self._feed_alerts.recovered(feed)
                 added += new_articles
                 baseline += recorded
                 if new_articles:
@@ -160,6 +167,10 @@ class CollectService:
         return CollectReport(
             checked=len(feeds), added=added, baseline_recorded=baseline, failed=tuple(failed)
         )
+
+    def _alert_failure(self, feed: Feed, reason: str) -> None:
+        if self._feed_alerts is not None:
+            self._feed_alerts.failed(feed, reason)
 
     def _note_run(self, checked: int, added: int, failed: int) -> None:
         """점검 때마다 모두 남기면 양이 많아서, 실행 한 번에 한 줄의 요약만 남긴다."""

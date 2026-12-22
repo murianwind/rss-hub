@@ -72,7 +72,7 @@
 <form method="post" action="/settings/webhook-roles" class="panel">
   <input type="hidden" name="next" value="/discord">
   <div class="inline-fields">
-    {% for field, label, help in (('default_id', '기본', '피드, 카테고리, 주제에 웹훅을 따로 정하지 않은 글이 가는 곳'), ('system_id', '시스템 알림', '한도 도달, 모델 장애 같은 서비스 알림이 가는 곳')) %}
+    {% for field, label, help in (('default_id', '기본', '피드, 카테고리, 주제에 웹훅을 따로 정하지 않은 글이 가는 곳'), ('system_id', '시스템 알림', '한도 도달, 모델 장애, 피드 오류 같은 서비스 알림이 가는 곳')) %}
     <div class="field">
       <label for="{{ field }}">{{ label }}</label>
       <p class="hint">{{ help }}</p>

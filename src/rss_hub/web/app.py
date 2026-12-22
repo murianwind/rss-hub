@@ -26,6 +26,7 @@ from rss_hub.services.backup import BackupService
 from rss_hub.services.clock import Clock, SystemClock
 from rss_hub.services.collect import CollectService
 from rss_hub.services.error_log import ErrorRecorder
+from rss_hub.services.feed_alerts import FeedAlerts
 from rss_hub.services.feed_registration import FeedRegistrationService
 from rss_hub.services.fulltext import FullTextService
 from rss_hub.services.importer import ImportService
@@ -338,6 +339,7 @@ def create_app(
         pages=page_source,
         errors=errors,
         activity=activity,
+        feed_alerts=FeedAlerts(llm.alerts),
     )
     app.include_router(
         build_live_router(reader=reader, feeds=feeds, collector=collector, model_usage=model_usage)
