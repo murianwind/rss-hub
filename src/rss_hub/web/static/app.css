@@ -170,6 +170,7 @@ button.back { font: inherit; font-weight: 700; font-size: 13px; cursor: pointer;
 .doc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--muted); font-size: 13px; }
 .article-body { overflow-wrap: anywhere; }
 .article-body img { max-width: 100%; height: auto; }
+.article-body figure { margin-left: 0; margin-right: 0; }
 .article-body table { display: block; overflow-x: auto; border-collapse: collapse; }
 .article-body td, .article-body th { border: 1px solid var(--line); padding: 4px 8px; }
 .article-body pre { overflow-x: auto; background: var(--panel); padding: 10px; border-radius: 8px; }

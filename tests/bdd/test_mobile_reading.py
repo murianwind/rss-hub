@@ -13,7 +13,7 @@ from tests.bdd.binding import bind
 from tests.fakes.delivery_env import DeliveryEnv
 from tests.keywords.browser import BROWSER
 
-bind(globals(), "31_mobile_reading.feature", [f"MOB-{n:02d}" for n in range(1, 18)])
+bind(globals(), "31_mobile_reading.feature", [f"MOB-{n:02d}" for n in range(1, 19)])
 
 APP_JS = Path("src/rss_hub/web/static/app.js")
 
@@ -280,3 +280,9 @@ def _site_chip_rounded_rectangle(world, ctx):
     assert "--radius-tag: 7px;" in css and "border-radius: 999px" not in css
     chip_rule = css.split("\n.chip { ")[1].split("}")[0]
     assert "border-radius: var(--radius-tag)" in chip_rule
+
+
+@then("본문의 figure는 좌우 여백이 0이다")
+def _figure_without_side_margin(world):
+    css = world.get("/static/app.css").text
+    assert ".article-body figure { margin-left: 0; margin-right: 0; }" in css
