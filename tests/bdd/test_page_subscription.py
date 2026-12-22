@@ -25,7 +25,7 @@ from tests.fakes.viewer_world import open_world
 from tests.keywords.browser import post
 from tests.keywords.page import row
 
-bind(globals(), "20_page_subscription.feature", [f"WPS-{n:02d}" for n in range(1, 18)])
+bind(globals(), "20_page_subscription.feature", [f"WPS-{n:02d}" for n in range(1, 19)])
 
 LIST_URL = f"{BASE}/news"
 FAIL_TEXT = "글 목록을 찾지 못했습니다(사이트 구조가 바뀌었을 수 있습니다)"
@@ -93,6 +93,15 @@ def _image_and_non_title_links(world, text):
 @given("글 목록 페이지의 제목 링크가 이미지 설명을 잘라 말줄임표를 붙인 것이다")
 def _truncated_title_link(world):
     world.fetcher.page(LIST_URL, image_listing(with_title_link=True, title_suffix="…"))
+
+
+@given('글 목록 페이지의 제목이 "Read the Whole Book"으로 시작하는 글이 3개 있다')
+def _titles_like_call_to_action(world):
+    items = [
+        (f"post-{n}", f"Read the Whole Book in {n} Day{'s' if n > 1 else ''}", None)
+        for n in (1, 2, 3)
+    ]
+    world.fetcher.page(LIST_URL, listing(items))
 
 
 @when("그 주소를 피드 추가에서 확인한다")

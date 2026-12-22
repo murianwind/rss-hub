@@ -58,7 +58,9 @@ _NOISE_EXTENSIONS = (
 _TRACKING = re.compile(r"^(utm_|fbclid$|gclid$|mc_|ref$|source$)", re.I)
 _NON_TITLE = re.compile(  # 글 링크에 함께 붙는 댓글 수, 읽는 시간, "전문 읽기"
     r"^(?:\d+\s*(?:comments?|replies)|(?:no|leave a) comments?|comments?\s*\(?\d*\)?"
-    r"|\d+\s*min(?:ute)?s?(?: read)?|read the (?:full|whole|rest of the) .+|댓글\s*\(?\d*\)?개?)$",
+    r"|\d+\s*min(?:ute)?s?(?: read)?"
+    r"|read (?:the )?(?:full|whole|rest of the) (?:article|story|post|entry)"
+    r"|댓글\s*\(?\d*\)?개?|\d+\s*분\s*(?:읽기|분량))$",
     re.I,
 )
 _LABEL_PREFIX = re.compile(r"^(?:read more|learn more|continue reading|view)\s*[:：-]\s+", re.I)

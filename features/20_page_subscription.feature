@@ -150,9 +150,17 @@ Feature: 웹페이지 구독: RSS가 없는 사이트의 글 목록 페이지를
       | Read the full article |
       | 5 min read            |
       | 댓글 12개             |
+      | Read full story       |
+      | 5분 읽기              |
 
   @WPS-17
   Scenario: 제목 링크가 잘려 있고 이미지 설명이 그 전체이면 전체를 쓴다
     Given 글 목록 페이지의 제목 링크가 이미지 설명을 잘라 말줄임표를 붙인 것이다
     When 그 주소를 피드 추가에서 확인한다
     Then 후보의 최근 글 목록은 "첫째 사진을 길게 설명하는 문장", "둘째 사진을 길게 설명하는 문장", "셋째 사진을 길게 설명하는 문장"이다
+
+  @WPS-18
+  Scenario: "read the full"로 시작해도 글 제목이면 버리지 않는다
+    Given 글 목록 페이지의 제목이 "Read the Whole Book"으로 시작하는 글이 3개 있다
+    When 그 주소를 피드 추가에서 확인한다
+    Then 후보의 최근 글 목록은 "Read the Whole Book in 1 Day", "Read the Whole Book in 2 Days", "Read the Whole Book in 3 Days"이다
