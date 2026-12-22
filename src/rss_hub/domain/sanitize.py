@@ -38,6 +38,8 @@ DROP_WITH_CONTENT = frozenset(
 )
 HEADING = {"h1": "h3", "h2": "h3", "h3": "h4", "h4": "h5", "h5": "h6", "h6": "h6"}
 SPAN_ATTRS = frozenset({"colspan", "rowspan"})
+_LAZY_NAMES = ("data-src", "data-lazy-src", "data-original", "data-breeze")
+_IMAGE_ADDRESS = re.compile(r"^(?:https?:)?/{1,2}\S+\.(?:jpe?g|png|gif|webp|avif)(?:\?\S*)?$", re.I)
 _CONTROLS = re.compile(r"[\x00-\x20\x7f-\x9f]")
 
 
@@ -54,6 +56,29 @@ def _safe_url(raw: str, base_url: str) -> str | None:
     if parts.scheme not in ("http", "https") or not parts.netloc or "@" in parts.netloc:
         return None
     return url if len(url) <= MAX_URL_LENGTH else None
+
+
+def image_address(attrs: dict[str, str]) -> str:
+    """이미지의 실제 주소. 늦게 불러오는 그림은 src가 비었거나 data:이고 data-* 속성에 주소가 있다.
+
+    속성 이름은 도구마다 달라서(data-src, data-breeze 등) 알려진 이름을 먼저 보고,
+    그다음 그림 파일 주소 하나가 든 data-* 속성을 찾는다.
+    """
+    src = attrs.get("src", "")
+    if src and not src.lower().startswith("data:"):
+        return src
+    for name in _LAZY_NAMES:
+        if attrs.get(name):
+            return attrs[name]
+    for name, value in attrs.items():
+        # 긴 값에 정규식을 쓰면 오래 걸리므로 주소 길이 상한을 먼저 본다
+        if (
+            name.startswith("data-")
+            and len(value) <= MAX_URL_LENGTH
+            and _IMAGE_ADDRESS.match(value)
+        ):
+            return value
+    return src
 
 
 def _small_number(value: str) -> str | None:
@@ -121,7 +146,7 @@ class _Cleaner(HTMLParser):
         self._open.append((tag, emitted))
 
     def _image(self, values: dict[str, str]) -> None:
-        url = _safe_url(values.get("src", ""), self._base)
+        url = _safe_url(image_address(values), self._base)
         if (
             url is None
             or not url.startswith("https://")

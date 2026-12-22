@@ -998,3 +998,14 @@ def test_the_best_attempt_is_kept_even_when_no_attempt_reaches_the_minimum_cover
     result = extract_article(page_html, "https://x.example.com/post", "", reference)
     assert result is not None and 0 < result.coverage < COVERAGE_MIN
     assert "AWS에 배포하고 URL 알려줘" in result.html  # 제목과 목록을 되살린 쪽이 남는다
+
+
+@pytest.mark.parametrize("name", ["data-breeze", "data-lazy-src", "data-original", "data-hi-res"])
+def test_lazy_loaded_images_of_other_plugins_keep_their_address(name):
+    image = (
+        f"<img src='data:image/svg+xml;base64,PHN2Zz4=' {name}='https://cdn.example.com/real.jpg'>"
+    )
+    text = extract_main_content(
+        page(f"<article><p>{LONG}</p>{image}</article>"), "https://x.example.com/"
+    )
+    assert text and 'src="https://cdn.example.com/real.jpg"' in text

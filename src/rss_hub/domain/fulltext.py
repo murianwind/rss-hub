@@ -13,7 +13,7 @@ from html import escape
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
-from rss_hub.domain.sanitize import sanitize_html
+from rss_hub.domain.sanitize import image_address, sanitize_html
 from rss_hub.domain.text import unescape_entities
 
 MIN_TEXT_LENGTH = 200  # 이보다 짧으면 본문을 찾지 못한 것으로 본다
@@ -69,7 +69,6 @@ MAX_MEDIA_LINKS = 20
 VIDEO_LABEL = "영상 보기"
 AUDIO_LABEL = "오디오 듣기"
 _POSITIVE = re.compile(r"article|post|entry|content|story|text|body|main", re.I)
-_PLACEHOLDER = re.compile(r"^data:", re.I)
 
 
 def _is_negative(attrs: dict[str, str]) -> bool:
@@ -455,7 +454,7 @@ def _is_furniture(node: _Node, walk: "_Walk") -> bool:
 def _is_decor_image(node: _Node) -> bool:
     if node.tag != "img":
         return False
-    src = node.attrs.get("src", "") or node.attrs.get("data-src", "")
+    src = image_address(node.attrs)
     if src.split("?")[0].lower().endswith(".svg"):
         return True
     blob = " ".join(node.attrs.get(k, "") for k in ("alt", "class", "id")) + " " + src
@@ -606,9 +605,8 @@ def _serialize(node: _Node, walk: _Walk, depth: int = 0) -> None:
         walk.skipped += _measure(node)[0]  # 버린 글자도 지나온 위치로 센다
         return
     attrs = {k: v for k, v in node.attrs.items() if k in _KEEP_ATTRS}
-    lazy = node.attrs.get("data-src") or node.attrs.get("data-original")
-    if node.tag == "img" and lazy and (not attrs.get("src") or _PLACEHOLDER.match(attrs["src"])):
-        attrs["src"] = lazy
+    if node.tag == "img" and (src := image_address(node.attrs)):
+        attrs["src"] = src
     rendered = "".join(f' {k}="{escape(v, quote=True)}"' for k, v in attrs.items())
     walk.emit(f"<{node.tag}{rendered}>")
     if node.tag in _VOID:

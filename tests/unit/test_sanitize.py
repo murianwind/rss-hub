@@ -1,6 +1,7 @@
 """글 본문 정제: 외부 사이트가 준 HTML에서 읽기에 필요한 것만 남긴다."""
 
 import re
+import time
 
 import pytest
 
@@ -326,3 +327,34 @@ def test_control_characters_and_spaces_never_end_up_in_an_address(html):
     out = clean(html)
     address = re.search(r'(?:href|src)="([^"]*)"', out)
     assert address and not re.search(r"[\x00-\x20\x7f]", address.group(1))
+
+
+def test_a_lazy_image_in_a_feed_body_gets_its_real_address():
+    html = (
+        '<img src="data:image/gif;base64,R0lGOD" data-breeze="/real.png" '
+        'data-brsrcset="/small.png 600w, /real.png 1200w" data-brsizes="100vw">'
+    )
+    assert 'src="https://blog.example.com/real.png"' in clean(html)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    ['data-id="12"', 'data-link="https://x.example.com/page"', 'data-srcset="a.png 1x, b.png 2x"'],
+)
+def test_a_placeholder_without_an_image_address_is_still_dropped(extra):
+    assert clean(f'<img src="data:image/gif;base64,R0lGOD" {extra}>') == ""
+
+
+def test_a_very_long_data_attribute_is_ignored_quickly():
+    value = "/a" + ".png?" * 40_000 + " x"
+    started = time.perf_counter()
+    assert clean(f'<img src="data:image/gif;base64,R0lGOD" data-x="{value}">') == ""
+    assert time.perf_counter() - started < 2
+
+
+def test_the_breeze_address_wins_even_without_an_extension_or_behind_another_picture():
+    html = (
+        '<img src="data:image/gif;base64,R0lGOD" data-blank="/blank.gif" '
+        'data-breeze="https://cdn.example.com/image?id=1">'
+    )
+    assert 'src="https://cdn.example.com/image?id=1"' in clean(html)
