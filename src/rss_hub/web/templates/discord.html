@@ -20,12 +20,32 @@
       <input type="hidden" name="next" value="/discord">
       <button type="submit" title="이 웹훅으로 시험 메시지 한 건을 보냅니다">시험</button>
     </form>
+    <a class="button" href="/discord?edit={{ w.id }}" title="이 웹훅의 이름이나 주소를 바꿉니다">수정</a>
     <form method="post" action="/settings/webhooks/{{ w.id }}/delete" data-confirm="‘{{ w.name }}’ 웹훅을 삭제합니다. 이 웹훅으로 가던 알림이 멈춥니다. 삭제할까요?">
       <input type="hidden" name="next" value="/discord">
       <input type="hidden" name="confirm" value="yes">
       <button type="submit" class="danger">삭제</button>
     </form>
   </li>
+  {% if editing == w.id %}
+  <li class="wh-edit">
+    <form method="post" action="/settings/webhooks/{{ w.id }}/edit">
+      <input type="hidden" name="next" value="/discord">
+      <div class="inline-fields">
+        <div class="field">
+          <label for="edit_name">이름</label>
+          <input type="text" id="edit_name" name="name" value="{{ edit_name if edit_name is not none else w.name }}" autocomplete="off" required>
+        </div>
+        <div class="field grow">
+          <label for="edit_url">웹훅 주소</label>
+          <input type="password" id="edit_url" name="url" autocomplete="off" placeholder="새 주소(비워 두면 지금 주소 유지)">
+        </div>
+        <div class="btn-cell"><button type="submit" class="primary">저장</button><a class="button" href="/discord">취소</a></div>
+      </div>
+      <p class="hint">주소 칸을 비워 두면 지금 주소를 그대로 씁니다. 저장한 주소는 다시 보여 주지 않습니다.</p>
+    </form>
+  </li>
+  {% endif %}
   {% endfor %}
 </ul>
 {% else %}
@@ -52,7 +72,7 @@
 <form method="post" action="/settings/webhook-roles" class="panel">
   <input type="hidden" name="next" value="/discord">
   <div class="inline-fields">
-    {% for field, label, help in (('default_id', '기본', '피드, 카테고리, 주제에 웹훅을 따로 정하지 않은 글이 가는 곳'), ('system_id', '시스템 알림', '한도 도달, 모델 장애 같은 서비스 알림이 가는 곳')) %}
+    {% for field, label, help in (('default_id', '기본', '피드, 카테고리, 주제에 웹훅을 따로 정하지 않은 글이 가는 곳'), ('system_id', '시스템 알림', '한도 도달, 모델 장애, 피드 오류 같은 서비스 알림이 가는 곳')) %}
     <div class="field">
       <label for="{{ field }}">{{ label }}</label>
       <p class="hint">{{ help }}</p>

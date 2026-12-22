@@ -434,6 +434,39 @@ class SettingsService:
             raise SettingError("같은 이름의 웹훅이 이미 있음") from error
         return webhook_id
 
+    def update_webhook(self, webhook_id: int, name: str, url: str) -> bool:
+        """웹훅의 이름과 주소를 바꾼다. 번호가 그대로라서 역할과 피드·카테고리·주제 연결이 유지된다.
+
+        url이 비어 있으면 지금 주소를 그대로 쓴다. 웹훅이 없으면 False.
+        """
+        clean_name = validate_webhook_name(name)
+        clean_url = normalize_webhook_url(url) if url.strip() else None
+        now = self._clock.now().isoformat()
+        try:
+            with self._db.connect() as conn:
+                row = conn.execute(
+                    "SELECT name FROM webhooks WHERE id = ?", (webhook_id,)
+                ).fetchone()
+                if row is None:
+                    return False
+                conn.execute("UPDATE webhooks SET name = ? WHERE id = ?", (clean_name, webhook_id))
+                secret_key = _webhook_secret_key(webhook_id)
+                if clean_url == self._secret(conn, secret_key):
+                    clean_url = None  # 지금 주소와 같으면 바꾼 것이 아니다
+                if clean_url is not None:
+                    self._write_secret(conn, secret_key, clean_url)
+                changes = []
+                if clean_name != row["name"]:
+                    changes.append(f"이름 '{clean_name}'")
+                if clean_url is not None:
+                    changes.append("주소 바뀜")
+                if changes:
+                    summary = f"웹훅 '{row['name']}' 수정됨: {', '.join(changes)}"
+                    self._audit(conn, "webhooks", now, summary)
+        except sqlite3.IntegrityError as error:
+            raise SettingError("같은 이름의 웹훅이 이미 있음") from error
+        return True
+
     def list_webhooks(self) -> list[WebhookInfo]:
         with self._db.connect() as conn:
             rows = conn.execute("SELECT id, name FROM webhooks ORDER BY id").fetchall()

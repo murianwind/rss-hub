@@ -9,6 +9,7 @@ from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from rss_hub.domain.alert_kinds import FEED_ALERT_PREFIXES
 from rss_hub.domain.backup import (
     FORMAT,
     ROLES,
@@ -115,6 +116,9 @@ class BackupRepository:
 
                 for table in reversed(TABLE_ORDER):
                     conn.execute(f"DELETE FROM {table}")
+                # 피드 번호가 바뀔 수 있어서, 번호로 센 피드 오류 알림 기록은 지운다
+                for prefix in FEED_ALERT_PREFIXES:
+                    conn.execute("DELETE FROM alert_log WHERE kind GLOB ?", (f"{prefix}*",))
                 for table in TABLE_ORDER:
                     self._insert(conn, table, tables[table], webhook)
                 for role in ROLES:

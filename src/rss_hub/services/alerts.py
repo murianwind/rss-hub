@@ -6,7 +6,7 @@
 """
 
 import logging
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 
 from rss_hub.services.clock import Clock
 from rss_hub.services.ports import Notifier
@@ -36,8 +36,17 @@ class AlertService:
         self._notifier = notifier
         self._clock = clock
 
-    def notify(self, kind: str, text: str, *, once_per_day: bool = False) -> bool:
-        """알림을 보냈으면 True. 웹훅이 없거나, 이미 보낸 알림이거나, 전송에 실패하면 False."""
+    def last_sent(self, kind: str) -> datetime | None:
+        """그 종류의 알림을 마지막으로 보낸 시각. 보낸 적이 없으면 None."""
+        return self._alerts.last_sent(kind)
+
+    def notify(
+        self, kind: str, text: str, *, once_per_day: bool = False, always: bool = False
+    ) -> bool:
+        """알림을 보냈으면 True. 웹훅이 없거나, 이미 보낸 알림이거나, 전송에 실패하면 False.
+
+        always=True이면 반복 제한을 보지 않는다(중복은 부르는 쪽이 따로 막는다).
+        """
         config = self._settings.snapshot()
         webhook_id = config.webhook_system_id
         url = None if webhook_id is None else self._settings.get_webhook_url(webhook_id)
@@ -46,7 +55,7 @@ class AlertService:
 
         now = self._clock.now()
         last = self._alerts.last_sent(kind)
-        if last is not None:
+        if last is not None and not always:
             if once_per_day:
                 if last.astimezone(UTC).date() == now.astimezone(UTC).date():
                     return False

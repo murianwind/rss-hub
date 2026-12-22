@@ -22,6 +22,7 @@ from rss_hub.services.clock import Clock
 from rss_hub.services.collect import CollectService
 from rss_hub.services.deliver import DeliveryService
 from rss_hub.services.error_log import NO_ERRORS, ErrorRecorder
+from rss_hub.services.feed_alerts import FeedAlerts
 from rss_hub.services.llm_gateway import LlmGateway
 from rss_hub.services.model_scan import ModelScanService
 from rss_hub.services.page_source import PageFeedSource
@@ -129,6 +130,7 @@ def build_runner(
         progress=partial(progress.report, JOB_COLLECT),
         errors=errors,
         activity=activity,
+        feed_alerts=FeedAlerts(alerts),
     )
     summarizer = SummarizeService(
         articles=articles,

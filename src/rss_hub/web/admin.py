@@ -190,6 +190,8 @@ def build_admin_router(
         notice: str = "",
         webhook_name: str = "",
         test_result: tuple[str, str] | None = None,
+        editing: int | None = None,
+        edit_name: str | None = None,
     ) -> HTMLResponse:
         snapshot = service.snapshot()
         context: dict[str, Any] = {
@@ -205,15 +207,21 @@ def build_admin_router(
             },
             "webhook_name": webhook_name,
             "test_result": test_result,
+            "editing": editing,
+            "edit_name": edit_name,
         }
         return templates.TemplateResponse(request, "discord.html", context, status_code=status_code)
 
     def error_page(
-        request: Request, section: str, message: str, webhook_name: str = ""
+        request: Request,
+        section: str,
+        message: str,
+        webhook_name: str = "",
+        status_code: int = 400,
     ) -> HTMLResponse:
         return render_discord(
             request,
-            status_code=400,
+            status_code=status_code,
             section_error=(section, message),
             webhook_name=webhook_name,
         )
@@ -350,8 +358,8 @@ def build_admin_router(
         return done(form, "/settings?saved=1", "saved")
 
     @router.get("/discord", response_class=HTMLResponse)
-    def discord_page(request: Request, saved: str = "") -> HTMLResponse:
-        return render_discord(request, notice="저장했습니다" if saved else "")
+    def discord_page(request: Request, saved: str = "", edit: int | None = None) -> HTMLResponse:
+        return render_discord(request, notice="저장했습니다" if saved else "", editing=edit)
 
     @router.post("/discord/settings", response_class=HTMLResponse)
     async def save_alert_settings(request: Request) -> Response:
@@ -372,6 +380,25 @@ def build_admin_router(
             service.add_webhook(name, str(form.get("url", "")))
         except SettingError as error:
             return error_page(request, "webhook", error.message, webhook_name=name)
+        return done(form, "/discord?saved=1", "saved")
+
+    @router.post("/settings/webhooks/{webhook_id}/edit", response_class=HTMLResponse)
+    async def edit_webhook(request: Request, webhook_id: int) -> Response:
+        """이름과 주소를 바꾼다. 주소 칸이 비어 있으면 지금 주소를 그대로 쓴다."""
+        form = await request.form()
+        name = str(form.get("name", ""))
+        try:
+            found = service.update_webhook(webhook_id, name, str(form.get("url", "")))
+        except SettingError as error:
+            return render_discord(
+                request,
+                status_code=400,
+                section_error=("webhook", error.message),
+                editing=webhook_id,
+                edit_name=name,
+            )
+        if not found:
+            return error_page(request, "webhook", "웹훅을 찾을 수 없습니다", status_code=404)
         return done(form, "/discord?saved=1", "saved")
 
     @router.post("/settings/webhooks/{webhook_id}/delete", response_class=HTMLResponse)
