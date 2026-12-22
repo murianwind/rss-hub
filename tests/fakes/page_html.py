@@ -33,6 +33,19 @@ def sample_items(count, *, dated=False):
     ]
 
 
+def image_listing(*, with_title_link):
+    """글마다 이미지 링크가 있고, with_title_link면 짧은 제목 링크가 따로 있는 목록(StickyMinds 모양)."""
+    cards = "".join(
+        f'<div><a href="/news/post-{n}"><img src="/{n}.jpg" alt="{order} 사진을 길게 설명하는 문장"></a>'
+        + (f'<h3><a href="/news/post-{n}">짧은 제목 {name}</a></h3>' if with_title_link else "")
+        + "</div>"
+        for n, (order, name) in enumerate(
+            (("첫째", "하나"), ("둘째", "둘"), ("셋째", "셋")), start=1
+        )
+    )
+    return f"<html><head><title>예제 블로그</title></head><body><main>{cards}</main></body></html>"
+
+
 def article_html(n):
     paragraphs = "".join(
         f"<p>{n}번 글의 {k}번째 본문 문단입니다. 요약에 쓸 충분히 긴 문장이고 서로 겹치지 않습니다.</p>"

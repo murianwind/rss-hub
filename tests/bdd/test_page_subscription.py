@@ -13,12 +13,19 @@ from rss_hub.storage.articles import STATUS_COLLECTED
 from rss_hub.storage.feeds import KIND_PAGE, STATUS_BASELINE
 from tests.bdd.binding import bind
 from tests.fakes.discovery_fetcher import FakeDiscoveryFetcher
-from tests.fakes.page_html import BASE, COMSCORE_LIKE, article_html, listing, sample_items
+from tests.fakes.page_html import (
+    BASE,
+    COMSCORE_LIKE,
+    article_html,
+    image_listing,
+    listing,
+    sample_items,
+)
 from tests.fakes.viewer_world import open_world
 from tests.keywords.browser import post
 from tests.keywords.page import row
 
-bind(globals(), "20_page_subscription.feature", [f"WPS-{n:02d}" for n in range(1, 14)])
+bind(globals(), "20_page_subscription.feature", [f"WPS-{n:02d}" for n in range(1, 15)])
 
 LIST_URL = f"{BASE}/news"
 FAIL_TEXT = "글 목록을 찾지 못했습니다(사이트 구조가 바뀌었을 수 있습니다)"
@@ -61,6 +68,15 @@ def _comscore(world):
         "https://www.comscore.example.com/Insights/Blog",
         COMSCORE_LIKE.replace("/Insights/Blog", "/Insights/Blog"),
     )
+
+
+@given(
+    parsers.re(
+        r"글 목록 페이지의 글마다 설명이 긴 이미지 링크가 있고 제목 링크(?P<link>가 따로 있다|는 없다)$"
+    )
+)
+def _image_and_title_links(world, link):
+    world.fetcher.page(LIST_URL, image_listing(with_title_link=link == "가 따로 있다"))
 
 
 @when("그 주소를 피드 추가에서 확인한다")

@@ -8,7 +8,8 @@
 2. 메뉴, 푸터, 사이드, 폼, 스크립트 안의 링크와 태그, 분류, 쪽 번호, 작성자, 검색 링크,
    이미지와 문서 파일은 뺀다. 다른 사이트의 링크, 계정 정보가 든 주소, http(s)가 아닌 주소도 뺀다.
 3. 같은 글에 링크가 여러 개(이미지, 제목, "더 보기")면 하나로 합치고, 제목은 앵커 글자, title 속성,
-   aria-label, 이미지 설명 중에서 잘리지 않은 가장 긴 것을 고른다. 앞에 붙은 날짜와 분류 이름
+   aria-label 중에서 잘리지 않은 가장 긴 것을 고른다. 이미지 설명(alt)은 그림을 말로 옮긴 것이라
+   이것들에 쓸 만한 것이 없을 때만 같은 방법으로 고른다. 앞에 붙은 날짜와 분류 이름
    (예: "29 jul 2026 ", "Blog: ")은 제목에서 뺀다.
 """
 
@@ -90,6 +91,7 @@ class _Anchor:
         self.href = href
         self.texts = [title, label]  # title 속성과 aria-label
         self.parts: list[str] = []
+        self.image_alts: list[str] = []
         self.time = ""
 
 
@@ -116,7 +118,7 @@ class _PageParser(HTMLParser):
             if href:
                 self._current = _Anchor(href, values.get("title", ""), values.get("aria-label", ""))
         elif self._current is not None and tag == "img":
-            self._current.texts.append(values.get("alt", ""))
+            self._current.image_alts.append(values.get("alt", ""))
         elif self._current is not None and tag == "time":
             self._current.time = values.get("datetime", "")
 
@@ -201,6 +203,15 @@ def _candidates(texts: list[str]) -> tuple[str, str | None]:
     return (max(pool, key=len) if pool else ""), found_date
 
 
+def _title_and_date(texts: list[str], image_alts: list[str]) -> tuple[str, str | None]:
+    """링크의 글자에서 먼저 고르고, 제목이 없을 때만 이미지 설명에서 고른다."""
+    title, found_date = _candidates(texts)
+    if title:
+        return title, found_date
+    title, alt_date = _candidates(image_alts)
+    return title, found_date or alt_date
+
+
 def _strip_labels(titles: list[str], section: str) -> list[str]:
     """제목 앞에 모든 글이 공통으로 붙인 분류 이름("Blog:", "Blog ")을 뺀다."""
     if section:
@@ -236,6 +247,7 @@ def extract_page_items(html: str, page_url: str) -> PageListing:
     host = _host_key(base)
     order: list[str] = []
     texts: dict[str, list[str]] = {}
+    image_alts: dict[str, list[str]] = {}
     times: dict[str, str] = {}
     for anchor in parser.anchors:
         try:
@@ -247,15 +259,18 @@ def extract_page_items(html: str, page_url: str) -> PageListing:
         if url not in texts:
             order.append(url)
             texts[url] = []
+            image_alts[url] = []
         texts[url].extend(anchor.texts)
+        image_alts[url].extend(anchor.image_alts)
         if anchor.time:
             times.setdefault(url, anchor.time)
     list_path = urlsplit(base).path.rstrip("/").lower()
-    chosen = _choose(order, texts, base, list_path)
+    titled = {url: _title_and_date(texts[url], image_alts[url]) for url in order}
+    chosen = _choose(order, titled, base, list_path)
     section = list_path.rsplit("/", 1)[-1]
     rows: list[tuple[str, str, str | None]] = []
     for url in chosen:
-        title, moment = _candidates(texts[url])
+        title, moment = titled[url]
         if title:
             rows.append((url, title, moment or _iso_date(times.get(url, ""))))
     labelled = _strip_labels([title for _, title, _ in rows], section)
@@ -276,7 +291,9 @@ def _iso_date(raw: str) -> str | None:
         return None
 
 
-def _choose(order: list[str], texts: dict[str, list[str]], base: str, list_path: str) -> list[str]:
+def _choose(
+    order: list[str], titled: dict[str, tuple[str, str | None]], base: str, list_path: str
+) -> list[str]:
     usable = [u for u in order if u != base and not _is_noise_path(urlsplit(u).path)]
     if list_path:
         under = [
@@ -289,7 +306,7 @@ def _choose(order: list[str], texts: dict[str, list[str]], base: str, list_path:
             return under
     groups: dict[str, list[str]] = {}
     for url in usable:
-        title, _ = _candidates(texts[url])
+        title, _ = titled[url]
         if len(title) >= 12:
             groups.setdefault(urlsplit(url).path.rsplit("/", 1)[0], []).append(url)
     best = max(groups.items(), key=lambda kv: (len(kv[1]), kv[0].count("/")), default=("", []))[1]
