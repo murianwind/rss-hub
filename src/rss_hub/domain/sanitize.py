@@ -38,7 +38,7 @@ DROP_WITH_CONTENT = frozenset(
 )
 HEADING = {"h1": "h3", "h2": "h3", "h3": "h4", "h4": "h5", "h5": "h6", "h6": "h6"}
 SPAN_ATTRS = frozenset({"colspan", "rowspan"})
-_LAZY_NAMES = ("data-src", "data-lazy-src", "data-original")
+_LAZY_NAMES = ("data-src", "data-lazy-src", "data-original", "data-breeze")
 _IMAGE_ADDRESS = re.compile(r"^(?:https?:)?/{1,2}\S+\.(?:jpe?g|png|gif|webp|avif)(?:\?\S*)?$", re.I)
 _CONTROLS = re.compile(r"[\x00-\x20\x7f-\x9f]")
 
@@ -71,7 +71,12 @@ def image_address(attrs: dict[str, str]) -> str:
         if attrs.get(name):
             return attrs[name]
     for name, value in attrs.items():
-        if name.startswith("data-") and _IMAGE_ADDRESS.match(value):
+        # 긴 값에 정규식을 쓰면 오래 걸리므로 주소 길이 상한을 먼저 본다
+        if (
+            name.startswith("data-")
+            and len(value) <= MAX_URL_LENGTH
+            and _IMAGE_ADDRESS.match(value)
+        ):
             return value
     return src
 
