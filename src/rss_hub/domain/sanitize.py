@@ -154,7 +154,8 @@ class _Cleaner(HTMLParser):
             link = f'<a href="{html.escape(url)}"{title}'
             self._out.append(f'{link} target="_blank" rel="noopener noreferrer nofollow">')
         else:
-            extra = _alignment(values) if tag == "figure" else ""
+            is_box = tag == "figure" or "wp-caption" in values.get("class", "").split()
+            extra = _alignment(values) if is_box else ""
             if tag in ("td", "th"):
                 for name in sorted(SPAN_ATTRS):
                     number = _small_number(values.get(name, ""))

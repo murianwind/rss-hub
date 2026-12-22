@@ -377,3 +377,9 @@ def test_the_wordpress_alignment_class_is_kept_and_other_classes_are_not(tag, na
     source = ' src="https://x.example.com/a.png"' if tag == "img" else ""
     out = clean(f'<{tag}{source} class="big {name} wp-image-1">')
     assert f'class="{name}"' in out and "big" not in out and "wp-image" not in out
+
+
+def test_a_classic_wordpress_caption_box_keeps_its_alignment():
+    out = clean('<div class="wp-caption alignleft" style="width:300px">설명</div>')
+    assert out == '<div class="alignleft">설명</div>'
+    assert clean('<div class="box alignleft">설명</div>') == "<div>설명</div>"

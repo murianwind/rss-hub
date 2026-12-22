@@ -610,7 +610,7 @@ def _serialize(node: _Node, walk: _Walk, depth: int = 0) -> None:
     attrs = {k: v for k, v in node.attrs.items() if k in _KEEP_ATTRS}
     if node.tag == "img" and (src := image_address(node.attrs)):
         attrs["src"] = src
-    if node.tag in ("img", "figure") and "class" in node.attrs:
+    if node.tag in ("img", "figure", "div") and "class" in node.attrs:
         attrs["class"] = node.attrs["class"]  # 배치 클래스만 sanitize_html이 남긴다
     rendered = "".join(f' {k}="{escape(v, quote=True)}"' for k, v in attrs.items())
     walk.emit(f"<{node.tag}{rendered}>")

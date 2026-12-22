@@ -13,7 +13,7 @@ from tests.bdd.binding import bind
 from tests.fakes.delivery_env import DeliveryEnv
 from tests.keywords.browser import BROWSER
 
-bind(globals(), "31_mobile_reading.feature", [f"MOB-{n:02d}" for n in range(1, 20)])
+bind(globals(), "31_mobile_reading.feature", [f"MOB-{n:02d}" for n in range(1, 21)])
 
 APP_JS = Path("src/rss_hub/web/static/app.js")
 
@@ -295,3 +295,13 @@ def _float_only_when_wide(world):
     assert ".article-body .alignleft { float: left;" in wide
     assert ".article-body .alignright { float: right;" in wide
     assert css.count("float: left") == wide.count("float: left")
+
+
+@then("배치한 그림의 폭 상한과 가운데 정렬 규칙이 있다")
+def _aligned_sizes(world):
+    css = world.get("/static/app.css").text
+    assert ".article-body .alignleft, .article-body .alignright { max-width: 50%; }" in css
+    assert (
+        ".article-body figure.aligncenter, .article-body div.aligncenter { text-align: center; }"
+        in css
+    )
