@@ -20,7 +20,7 @@ from tests.fakes.web_parts import start_app
 from tests.keywords.browser import BROWSER, FRAGMENT, post
 from tests.keywords.page import row
 
-bind(globals(), "17_feed_management.feature", [f"FMG-{n:02d}" for n in range(1, 14)])
+bind(globals(), "17_feed_management.feature", [f"FMG-{n:02d}" for n in range(1, 15)])
 
 FREE_URL, NEWS_URL = "https://f.example.com/rss", "https://n.example.com/rss"
 
@@ -502,3 +502,15 @@ def _error_keeps(ctx):
     html = ctx.response.text
     assert ctx.response.status_code == 400 and 'name="q" value="글"' in html
     assert '<option value="2" selected>' in html and '<option value="week" selected>' in html
+
+
+@then("카드 목록의 모든 줄은 가장 긴 카드에 맞춘 같은 높이이고 카드는 그 높이를 채운다")
+def _same_height(world, ctx):
+    css = world.client.get("/static/app.css").text
+    rule = re.search(r"\.feed-list \{([^}]*)\}", css)
+    assert rule is not None
+    # 자동으로 생기는 줄을 모두 1fr로 두면 모든 줄이 가장 높은 줄에 맞춰진다
+    assert "grid-auto-rows: 1fr" in rule.group(1)
+    # 위쪽 정렬(start)이면 카드가 내용 높이에서 멈춰서 줄 높이를 채우지 못한다
+    assert "align-items: start" not in rule.group(1)
+    assert '<ul class="feed-list">' in ctx.response.text
