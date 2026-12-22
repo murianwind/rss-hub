@@ -381,5 +381,6 @@ def test_the_wordpress_alignment_class_is_kept_and_other_classes_are_not(tag, na
 
 def test_a_classic_wordpress_caption_box_keeps_its_alignment():
     out = clean('<div class="wp-caption alignleft" style="width:300px">설명</div>')
-    assert out == '<div class="alignleft">설명</div>'
+    assert out == '<div class="wp-caption alignleft">설명</div>'
+    assert clean(out) == out  # 백업 복원처럼 다시 정제해도 배치가 남는다
     assert clean('<div class="box alignleft">설명</div>') == "<div>설명</div>"

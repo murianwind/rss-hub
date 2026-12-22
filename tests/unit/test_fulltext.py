@@ -1021,3 +1021,13 @@ def test_full_text_keeps_emoji_as_characters_and_image_alignment():
         "https://x.example.com/",
     )
     assert text and "☑" in text and "s.w.org" not in text and 'class="alignleft"' in text
+
+
+def test_only_caption_boxes_pass_their_class_on_from_the_full_text():
+    box = "<div class='wp-caption alignright'><img src='https://cdn.example.com/a.jpg'>설명</div>"
+    other = "<div class='utility alignleft'>다른 상자의 문장입니다.</div>"
+    text = extract_main_content(
+        page(f"<article><p>{LONG}</p>{box}{other}</article>"), "https://x.example.com/"
+    )
+    assert text and 'class="wp-caption alignright"' in text
+    assert "<div>다른 상자의 문장입니다.</div>" in text

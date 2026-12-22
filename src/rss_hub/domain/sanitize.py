@@ -42,6 +42,7 @@ _LAZY_NAMES = ("data-src", "data-lazy-src", "data-original", "data-breeze")
 _IMAGE_ADDRESS = re.compile(r"^(?:https?:)?/{1,2}\S+\.(?:jpe?g|png|gif|webp|avif)(?:\?\S*)?$", re.I)
 _EMOJI_IMAGE = "s.w.org/images/core/emoji/"
 _ALIGNMENTS = ("alignleft", "alignright", "aligncenter")
+_CAPTION_BOX = "wp-caption"
 _CONTROLS = re.compile(r"[\x00-\x20\x7f-\x9f]")
 
 
@@ -92,11 +93,16 @@ def emoji_text(attrs: dict[str, str]) -> str:
     return attrs.get("alt", "") if is_emoji else ""
 
 
-def _alignment(values: dict[str, str]) -> str:
+def is_caption_box(attrs: dict[str, str]) -> bool:
+    """HTML5 캡션을 쓰지 않는 WordPress 테마의 그림 설명 상자."""
+    return _CAPTION_BOX in attrs.get("class", "").split()
+
+
+def _alignment(values: dict[str, str], mark: str = "") -> str:
     """원문의 좌우, 가운데 배치 클래스만 남긴다. 화면 모양은 app.css가 정한다."""
     for name in values.get("class", "").split():
         if name in _ALIGNMENTS:
-            return f' class="{name}"'
+            return f' class="{f"{mark} {name}".strip()}"'
     return ""
 
 
@@ -154,8 +160,9 @@ class _Cleaner(HTMLParser):
             link = f'<a href="{html.escape(url)}"{title}'
             self._out.append(f'{link} target="_blank" rel="noopener noreferrer nofollow">')
         else:
-            is_box = tag == "figure" or "wp-caption" in values.get("class", "").split()
-            extra = _alignment(values) if is_box else ""
+            extra = _alignment(values) if tag == "figure" else ""
+            if tag == "div" and is_caption_box(values):
+                extra = _alignment(values, _CAPTION_BOX)  # 표식도 남겨야 다시 정제해도 같다
             if tag in ("td", "th"):
                 for name in sorted(SPAN_ATTRS):
                     number = _small_number(values.get(name, ""))
