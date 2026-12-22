@@ -33,16 +33,22 @@ def sample_items(count, *, dated=False):
     ]
 
 
-def image_listing(*, with_title_link):
-    """글마다 이미지 링크가 있고, with_title_link면 짧은 제목 링크가 따로 있는 목록(StickyMinds 모양)."""
-    cards = "".join(
-        f'<div><a href="/news/post-{n}"><img src="/{n}.jpg" alt="{order} 사진을 길게 설명하는 문장"></a>'
-        + (f'<h3><a href="/news/post-{n}">짧은 제목 {name}</a></h3>' if with_title_link else "")
-        + "</div>"
-        for n, (order, name) in enumerate(
-            (("첫째", "하나"), ("둘째", "둘"), ("셋째", "셋")), start=1
-        )
-    )
+def image_listing(*, with_title_link, extra_link="", title_suffix=""):
+    """글마다 이미지 링크가 있는 목록(StickyMinds 모양).
+
+    with_title_link면 짧은 제목 링크가, extra_link가 있으면 제목이 아닌 링크가 따로 있다.
+    title_suffix가 있으면 제목 링크 글자는 이미지 설명의 앞부분을 자른 것이다.
+    """
+    cards = ""
+    for n, (order, name) in enumerate((("첫째", "하나"), ("둘째", "둘"), ("셋째", "셋")), start=1):
+        alt = f"{order} 사진을 길게 설명하는 문장"
+        text = f"{alt[:10]}{title_suffix}" if title_suffix else f"짧은 제목 {name}"
+        cards += f'<div><a href="/news/post-{n}"><img src="/{n}.jpg" alt="{alt}"></a>'
+        if with_title_link:
+            cards += f'<h3><a href="/news/post-{n}">{text}</a></h3>'
+        if extra_link:
+            cards += f'<a href="/news/post-{n}#comments">{extra_link}</a>'
+        cards += "</div>"
     return f"<html><head><title>예제 블로그</title></head><body><main>{cards}</main></body></html>"
 
 
