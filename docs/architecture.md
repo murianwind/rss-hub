@@ -52,7 +52,7 @@ jobs ──▶ services
 
 ## 백업과 복원
 
-`domain/backup.py`가 파일 모양을 검사하고, `storage/backup.py`가 읽고 쓰고, `services/backup.py`가 설정 값을 검증한다. 파일은 JSON 하나이며 `webhooks`(id와 이름만), `roles`(기본·시스템 웹훅의 이름), `tables`(categories, topics, feeds, feed_stats, articles, article_topics, deliveries, seen_guids, settings)로 이루어진다. 내보내기는 한 시점의 내용을 조각으로 흘려 보낸다. 복원은 `BEGIN IMMEDIATE` 트랜잭션 안에서 표를 비우고 파일의 행을 넣으며, 웹훅 번호는 이름으로 현재 웹훅에 다시 연결한다(없으면 해제하고 결과에 알림). `secrets`, `settings_audit`, `llm_usage`, `alert_log`, `job_runs`, 모델 목록과 벤치마크는 대상이 아니다.
+`domain/backup.py`가 파일 모양을 검사하고, `storage/backup.py`가 읽고 쓰고, `services/backup.py`가 설정 값을 검증한다. 파일은 JSON 하나이며 `webhooks`(id와 이름만), `roles`(기본·시스템 웹훅의 이름), `tables`(categories, topics, feeds, feed_stats, articles, article_topics, deliveries, seen_guids, settings)로 이루어진다. 내보내기는 한 시점의 내용을 조각으로 흘려 보낸다. 복원은 `BEGIN IMMEDIATE` 트랜잭션 안에서 표를 비우고 파일의 행을 넣으며, 웹훅 번호는 이름으로 현재 웹훅에 다시 연결한다(없으면 해제하고 결과에 알림). `secrets`, `settings_audit`, `llm_usage`, `alert_log`, `job_runs`, 모델 목록과 벤치마크는 대상이 아니다. 다만 `alert_log` 가운데 피드 번호로 센 피드 오류·복구 알림 기록(`feed_error:`, `feed_recovered:`)은 피드 번호가 바뀔 수 있어서 복원할 때 지운다.
 
 ## 저장소
 

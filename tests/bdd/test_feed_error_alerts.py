@@ -5,6 +5,8 @@ from types import SimpleNamespace
 import pytest
 from pytest_bdd import given, parsers, then, when
 
+from rss_hub.services.backup import BackupService
+from rss_hub.storage.backup import BackupRepository
 from rss_hub.storage.feeds import FeedRepository
 from tests.bdd.binding import bind
 from tests.fakes.collect_env import CollectEnv
@@ -13,7 +15,7 @@ from tests.fakes.feed_fetcher import FakeFeedFetcher
 from tests.fakes.web_parts import start_app
 from tests.keywords.browser import post
 
-bind(globals(), "46_feed_error_alerts.feature", [f"FEA-{n:02d}" for n in range(1, 13)])
+bind(globals(), "46_feed_error_alerts.feature", [f"FEA-{n:02d}" for n in range(1, 14)])
 
 SYSTEM_WEBHOOK = "https://discord.com/api/webhooks/111/SYSTEMTOKEN"
 
@@ -116,6 +118,13 @@ def _change_url(env, ctx, name):
     new = old.replace("/rss", "/feed.xml")
     assert env.feeds.change_feed_url(feed_id, new)
     ctx.feeds[name] = (feed_id, new)
+
+
+@when("백업을 내려받아 그대로 복원한다")
+def _restore(env):
+    backup = BackupService(BackupRepository(env.db, env.clock), env.clock, "test")
+    _, chunks = backup.export()
+    backup.restore("".join(chunks).encode())
 
 
 @pytest.fixture

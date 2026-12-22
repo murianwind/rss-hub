@@ -6,6 +6,7 @@
 - 오류 알림을 보냈던 피드가 다시 정상이 되면 한 번 알린다(보내지 못했으면 다음 성공 때 다시 시도).
 """
 
+from rss_hub.domain.alert_kinds import FEED_ERROR_PREFIX, FEED_RECOVERED_PREFIX
 from rss_hub.domain.discovery import describe_fetch_failure
 from rss_hub.services.alerts import AlertService
 from rss_hub.storage.feeds import Feed
@@ -14,11 +15,11 @@ FAILURE_THRESHOLD = 3  # 이 횟수만큼 연속으로 실패하면 알린다
 
 
 def _failure_kind(feed_id: int) -> str:
-    return f"feed_error:{feed_id}"
+    return f"{FEED_ERROR_PREFIX}{feed_id}"
 
 
 def _recovery_kind(feed_id: int) -> str:
-    return f"feed_recovered:{feed_id}"
+    return f"{FEED_RECOVERED_PREFIX}{feed_id}"
 
 
 class FeedAlerts:
