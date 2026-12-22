@@ -119,3 +119,48 @@ Feature: 웹페이지 구독: RSS가 없는 사이트의 글 목록 페이지를
     When 그 주소를 피드 추가에서 확인한다
     Then 각 후보의 제목과 주소는 서로 다른 줄에 보인다
 
+
+  @WPS-14
+  Scenario Outline: 이미지 설명은 링크에 제목으로 쓸 글자가 없을 때만 제목이 된다
+    Given 글 목록 페이지의 글마다 설명이 긴 이미지 링크가 있고 <title_link>
+    When 그 주소를 피드 추가에서 확인한다
+    Then 후보의 최근 글 목록은 <titles>이다
+
+    Examples:
+      | title_link     | titles                                                                  |
+      | 제목 링크가 따로 있다 | "짧은 제목 하나", "짧은 제목 둘", "짧은 제목 셋"                               |
+      | 제목 링크는 없다    | "첫째 사진을 길게 설명하는 문장", "둘째 사진을 길게 설명하는 문장", "셋째 사진을 길게 설명하는 문장" |
+
+  @WPS-15
+  Scenario: 글이 목록 경로 밖에 있고 제목이 짧아도 이미지 설명이 길면 글로 본다
+    Given 글 목록 주소의 경로 밖에 글이 있고 글마다 짧은 제목 링크와 설명이 긴 이미지 링크가 있다
+    When 그 주소를 피드 추가에서 확인한다
+    Then 후보의 최근 글 목록은 "짧은 제목 하나", "짧은 제목 둘", "짧은 제목 셋"이다
+
+  @WPS-16
+  Scenario Outline: 제목이 아닌 링크 글자는 제목으로 쓰지 않는다
+    Given 글 목록 페이지의 글마다 설명이 긴 이미지 링크와 "<글자>" 링크만 있다
+    When 그 주소를 피드 추가에서 확인한다
+    Then 후보의 최근 글 목록은 "첫째 사진을 길게 설명하는 문장", "둘째 사진을 길게 설명하는 문장", "셋째 사진을 길게 설명하는 문장"이다
+
+    Examples:
+      | 글자                  |
+      | 3 Comments            |
+      | Leave a comment       |
+      | Read the full article |
+      | 5 min read            |
+      | 댓글 12개             |
+      | Read full story       |
+      | 5분 읽기              |
+
+  @WPS-17
+  Scenario: 제목 링크가 잘려 있고 이미지 설명이 그 전체이면 전체를 쓴다
+    Given 글 목록 페이지의 제목 링크가 이미지 설명을 잘라 말줄임표를 붙인 것이다
+    When 그 주소를 피드 추가에서 확인한다
+    Then 후보의 최근 글 목록은 "첫째 사진을 길게 설명하는 문장", "둘째 사진을 길게 설명하는 문장", "셋째 사진을 길게 설명하는 문장"이다
+
+  @WPS-18
+  Scenario: "read the full"로 시작해도 글 제목이면 버리지 않는다
+    Given 글 목록 페이지의 제목이 "Read the Whole Book"으로 시작하는 글이 3개 있다
+    When 그 주소를 피드 추가에서 확인한다
+    Then 후보의 최근 글 목록은 "Read the Whole Book in 1 Day", "Read the Whole Book in 2 Days", "Read the Whole Book in 3 Days"이다

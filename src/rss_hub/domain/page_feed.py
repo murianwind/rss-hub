@@ -8,7 +8,9 @@
 2. 메뉴, 푸터, 사이드, 폼, 스크립트 안의 링크와 태그, 분류, 쪽 번호, 작성자, 검색 링크,
    이미지와 문서 파일은 뺀다. 다른 사이트의 링크, 계정 정보가 든 주소, http(s)가 아닌 주소도 뺀다.
 3. 같은 글에 링크가 여러 개(이미지, 제목, "더 보기")면 하나로 합치고, 제목은 앵커 글자, title 속성,
-   aria-label, 이미지 설명 중에서 잘리지 않은 가장 긴 것을 고른다. 앞에 붙은 날짜와 분류 이름
+   aria-label 중에서 잘리지 않은 가장 긴 것을 고른다. 이미지 설명(alt)은 그림을 말로 옮긴 것이라
+   이것들에 쓸 만한 것이 없거나 이 설명을 잘라 놓은 것뿐일 때만 같은 방법으로 고른다.
+   댓글 수, 읽는 시간, "전문 읽기" 같은 글자는 제목으로 보지 않는다. 앞에 붙은 날짜와 분류 이름
    (예: "29 jul 2026 ", "Blog: ")은 제목에서 뺀다.
 """
 
@@ -54,6 +56,13 @@ _NOISE_EXTENSIONS = (
     ".mp4", ".mp3", ".css", ".js", ".xml",
 )  # fmt: skip
 _TRACKING = re.compile(r"^(utm_|fbclid$|gclid$|mc_|ref$|source$)", re.I)
+_NON_TITLE = re.compile(  # 글 링크에 함께 붙는 댓글 수, 읽는 시간, "전문 읽기"
+    r"^(?:\d+\s*(?:comments?|replies)|(?:no|leave a) comments?|comments?\s*\(?\d*\)?"
+    r"|\d+\s*min(?:ute)?s?(?: read)?"
+    r"|read (?:the )?(?:full|whole|rest of the) (?:article|story|post|entry)"
+    r"|댓글\s*\(?\d*\)?개?|\d+\s*분\s*(?:읽기|분량))$",
+    re.I,
+)
 _LABEL_PREFIX = re.compile(r"^(?:read more|learn more|continue reading|view)\s*[:：-]\s+", re.I)
 _MONTHS = {
     name: number
@@ -90,6 +99,7 @@ class _Anchor:
         self.href = href
         self.texts = [title, label]  # title 속성과 aria-label
         self.parts: list[str] = []
+        self.image_alts: list[str] = []
         self.time = ""
 
 
@@ -116,7 +126,7 @@ class _PageParser(HTMLParser):
             if href:
                 self._current = _Anchor(href, values.get("title", ""), values.get("aria-label", ""))
         elif self._current is not None and tag == "img":
-            self._current.texts.append(values.get("alt", ""))
+            self._current.image_alts.append(values.get("alt", ""))
         elif self._current is not None and tag == "time":
             self._current.time = values.get("datetime", "")
 
@@ -193,12 +203,28 @@ def _candidates(texts: list[str]) -> tuple[str, str | None]:
         moment, text = split_leading_date(text)
         found_date = found_date or moment
         text = _LABEL_PREFIX.sub("", text).strip()
-        if len(text) < 4 or text.lower() in _GENERIC:
+        if len(text) < 4 or text.lower() in _GENERIC or _NON_TITLE.match(text):
             continue
         cleaned.append(text[:MAX_TITLE])
     whole = [t for t in cleaned if not t.endswith(("...", "…"))]
     pool = whole or cleaned
     return (max(pool, key=len) if pool else ""), found_date
+
+
+def _title_and_date(texts: list[str], image_alts: list[str]) -> tuple[str, str | None]:
+    """링크의 글자에서 먼저 고른다.
+
+    제목이 없거나, 제목이 이미지 설명을 잘라 놓은 것일 때만 이미지 설명을 쓴다.
+    """
+    title, found_date = _candidates(texts)
+    alt, alt_date = _candidates(image_alts)
+    if not title or _is_cut_of(title, alt):
+        title = alt
+    return title, found_date or alt_date
+
+
+def _is_cut_of(title: str, full: str) -> bool:
+    return title.endswith(("...", "…")) and full.startswith(title.rstrip(".… "))
 
 
 def _strip_labels(titles: list[str], section: str) -> list[str]:
@@ -236,6 +262,7 @@ def extract_page_items(html: str, page_url: str) -> PageListing:
     host = _host_key(base)
     order: list[str] = []
     texts: dict[str, list[str]] = {}
+    image_alts: dict[str, list[str]] = {}
     times: dict[str, str] = {}
     for anchor in parser.anchors:
         try:
@@ -247,15 +274,20 @@ def extract_page_items(html: str, page_url: str) -> PageListing:
         if url not in texts:
             order.append(url)
             texts[url] = []
+            image_alts[url] = []
         texts[url].extend(anchor.texts)
+        image_alts[url].extend(anchor.image_alts)
         if anchor.time:
             times.setdefault(url, anchor.time)
     list_path = urlsplit(base).path.rstrip("/").lower()
-    chosen = _choose(order, texts, base, list_path)
+    titled = {url: _title_and_date(texts[url], image_alts[url]) for url in order}
+    # 글인지 가를 때는 짧은 제목이 있어도 이미지 설명이 길면 긴 쪽의 길이를 본다
+    lengths = {url: max(len(titled[url][0]), len(_candidates(image_alts[url])[0])) for url in order}
+    chosen = _choose(order, lengths, base, list_path)
     section = list_path.rsplit("/", 1)[-1]
     rows: list[tuple[str, str, str | None]] = []
     for url in chosen:
-        title, moment = _candidates(texts[url])
+        title, moment = titled[url]
         if title:
             rows.append((url, title, moment or _iso_date(times.get(url, ""))))
     labelled = _strip_labels([title for _, title, _ in rows], section)
@@ -276,7 +308,7 @@ def _iso_date(raw: str) -> str | None:
         return None
 
 
-def _choose(order: list[str], texts: dict[str, list[str]], base: str, list_path: str) -> list[str]:
+def _choose(order: list[str], lengths: dict[str, int], base: str, list_path: str) -> list[str]:
     usable = [u for u in order if u != base and not _is_noise_path(urlsplit(u).path)]
     if list_path:
         under = [
@@ -289,8 +321,7 @@ def _choose(order: list[str], texts: dict[str, list[str]], base: str, list_path:
             return under
     groups: dict[str, list[str]] = {}
     for url in usable:
-        title, _ = _candidates(texts[url])
-        if len(title) >= 12:
+        if lengths[url] >= 12:
             groups.setdefault(urlsplit(url).path.rsplit("/", 1)[0], []).append(url)
     best = max(groups.items(), key=lambda kv: (len(kv[1]), kv[0].count("/")), default=("", []))[1]
     return best if len(best) >= MIN_ITEMS else []
