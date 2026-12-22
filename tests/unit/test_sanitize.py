@@ -326,3 +326,19 @@ def test_control_characters_and_spaces_never_end_up_in_an_address(html):
     out = clean(html)
     address = re.search(r'(?:href|src)="([^"]*)"', out)
     assert address and not re.search(r"[\x00-\x20\x7f]", address.group(1))
+
+
+def test_a_lazy_image_in_a_feed_body_gets_its_real_address():
+    html = (
+        '<img src="data:image/gif;base64,R0lGOD" data-breeze="/real.png" '
+        'data-brsrcset="/small.png 600w, /real.png 1200w" data-brsizes="100vw">'
+    )
+    assert 'src="https://blog.example.com/real.png"' in clean(html)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    ['data-id="12"', 'data-link="https://x.example.com/page"', 'data-srcset="a.png 1x, b.png 2x"'],
+)
+def test_a_placeholder_without_an_image_address_is_still_dropped(extra):
+    assert clean(f'<img src="data:image/gif;base64,R0lGOD" {extra}>') == ""
