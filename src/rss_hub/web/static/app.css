@@ -171,6 +171,14 @@ button.back { font: inherit; font-weight: 700; font-size: 13px; cursor: pointer;
 .article-body { overflow-wrap: anywhere; }
 .article-body img { max-width: 100%; height: auto; }
 .article-body figure { margin-left: 0; margin-right: 0; }
+.article-body { display: flow-root; }
+.article-body .aligncenter { display: block; margin-left: auto; margin-right: auto; }
+.article-body figure.aligncenter, .article-body div.aligncenter { text-align: center; }
+@media (min-width: 821px) {
+  .article-body .alignleft { float: left; margin: 0 16px 8px 0; }
+  .article-body .alignright { float: right; margin: 0 0 8px 16px; }
+  .article-body .alignleft, .article-body .alignright { max-width: 50%; }
+}
 .article-body table { display: block; overflow-x: auto; border-collapse: collapse; }
 .article-body td, .article-body th { border: 1px solid var(--line); padding: 4px 8px; }
 .article-body pre { overflow-x: auto; background: var(--panel); padding: 10px; border-radius: 8px; }

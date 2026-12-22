@@ -13,7 +13,12 @@ from html import escape
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
-from rss_hub.domain.sanitize import image_address, sanitize_html
+from rss_hub.domain.sanitize import (
+    emoji_text,
+    image_address,
+    is_caption_box,
+    sanitize_html,
+)
 from rss_hub.domain.text import unescape_entities
 
 MIN_TEXT_LENGTH = 200  # 이보다 짧으면 본문을 찾지 못한 것으로 본다
@@ -599,6 +604,9 @@ def _serialize(node: _Node, walk: _Walk, depth: int = 0) -> None:
             label, url = media
             walk.emit(f'<div><a href="{escape(url, quote=True)}">{label}</a></div>')
         return
+    if node.tag == "img" and not node.dropped and (text := emoji_text(node.attrs)):
+        walk.emit(escape(text))  # 장식 그림으로 보고 버리면 글의 기호가 사라진다
+        return
     if node.dropped or node.tag in _MEDIA_TAGS or _is_decor_image(node):
         return
     if _skip_block(node, walk):
@@ -607,6 +615,9 @@ def _serialize(node: _Node, walk: _Walk, depth: int = 0) -> None:
     attrs = {k: v for k, v in node.attrs.items() if k in _KEEP_ATTRS}
     if node.tag == "img" and (src := image_address(node.attrs)):
         attrs["src"] = src
+    aligned = node.tag in ("img", "figure") or (node.tag == "div" and is_caption_box(node.attrs))
+    if aligned and "class" in node.attrs:
+        attrs["class"] = node.attrs["class"]  # 배치 클래스만 sanitize_html이 남긴다
     rendered = "".join(f' {k}="{escape(v, quote=True)}"' for k, v in attrs.items())
     walk.emit(f"<{node.tag}{rendered}>")
     if node.tag in _VOID:

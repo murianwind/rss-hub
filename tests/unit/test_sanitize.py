@@ -358,3 +358,29 @@ def test_the_breeze_address_wins_even_without_an_extension_or_behind_another_pic
         'data-breeze="https://cdn.example.com/image?id=1">'
     )
     assert 'src="https://cdn.example.com/image?id=1"' in clean(html)
+
+
+@pytest.mark.parametrize(
+    "image",
+    [
+        '<img src="https://s.w.org/images/core/emoji/17.0.2/72x72/2611.png" alt="☑">',
+        '<img src="https://blog.example.com/smile.png" class="wp-smiley" alt="☑">',
+    ],
+)
+def test_a_wordpress_emoji_picture_becomes_its_character(image):
+    assert clean(f"<p>{image} 확인</p>") == "<p>☑ 확인</p>"
+
+
+@pytest.mark.parametrize("name", ["alignleft", "alignright", "aligncenter"])
+@pytest.mark.parametrize("tag", ["img", "figure"])
+def test_the_wordpress_alignment_class_is_kept_and_other_classes_are_not(tag, name):
+    source = ' src="https://x.example.com/a.png"' if tag == "img" else ""
+    out = clean(f'<{tag}{source} class="big {name} wp-image-1">')
+    assert f'class="{name}"' in out and "big" not in out and "wp-image" not in out
+
+
+def test_a_classic_wordpress_caption_box_keeps_its_alignment():
+    out = clean('<div class="wp-caption alignleft" style="width:300px">설명</div>')
+    assert out == '<div class="wp-caption alignleft">설명</div>'
+    assert clean(out) == out  # 백업 복원처럼 다시 정제해도 배치가 남는다
+    assert clean('<div class="box alignleft">설명</div>') == "<div>설명</div>"

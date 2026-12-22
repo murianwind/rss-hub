@@ -40,6 +40,9 @@ HEADING = {"h1": "h3", "h2": "h3", "h3": "h4", "h4": "h5", "h5": "h6", "h6": "h6
 SPAN_ATTRS = frozenset({"colspan", "rowspan"})
 _LAZY_NAMES = ("data-src", "data-lazy-src", "data-original", "data-breeze")
 _IMAGE_ADDRESS = re.compile(r"^(?:https?:)?/{1,2}\S+\.(?:jpe?g|png|gif|webp|avif)(?:\?\S*)?$", re.I)
+_EMOJI_IMAGE = "s.w.org/images/core/emoji/"
+_ALIGNMENTS = ("alignleft", "alignright", "aligncenter")
+_CAPTION_BOX = "wp-caption"
 _CONTROLS = re.compile(r"[\x00-\x20\x7f-\x9f]")
 
 
@@ -79,6 +82,28 @@ def image_address(attrs: dict[str, str]) -> str:
         ):
             return value
     return src
+
+
+def emoji_text(attrs: dict[str, str]) -> str:
+    """WordPress가 그림으로 바꿔 놓은 이모지면 원래 글자. 아니면 빈 문자열.
+
+    크기 지정을 지우면 72px 그림으로 커지므로 글자로 되돌린다.
+    """
+    is_emoji = "wp-smiley" in attrs.get("class", "").split() or _EMOJI_IMAGE in attrs.get("src", "")
+    return attrs.get("alt", "") if is_emoji else ""
+
+
+def is_caption_box(attrs: dict[str, str]) -> bool:
+    """HTML5 캡션을 쓰지 않는 WordPress 테마의 그림 설명 상자."""
+    return _CAPTION_BOX in attrs.get("class", "").split()
+
+
+def _alignment(values: dict[str, str], mark: str = "") -> str:
+    """원문의 좌우, 가운데 배치 클래스만 남긴다. 화면 모양은 app.css가 정한다."""
+    for name in values.get("class", "").split():
+        if name in _ALIGNMENTS:
+            return f' class="{f"{mark} {name}".strip()}"'
+    return ""
 
 
 def _small_number(value: str) -> str | None:
@@ -135,7 +160,9 @@ class _Cleaner(HTMLParser):
             link = f'<a href="{html.escape(url)}"{title}'
             self._out.append(f'{link} target="_blank" rel="noopener noreferrer nofollow">')
         else:
-            extra = ""
+            extra = _alignment(values) if tag == "figure" else ""
+            if tag == "div" and is_caption_box(values):
+                extra = _alignment(values, _CAPTION_BOX)  # 표식도 남겨야 다시 정제해도 같다
             if tag in ("td", "th"):
                 for name in sorted(SPAN_ATTRS):
                     number = _small_number(values.get(name, ""))
@@ -146,6 +173,9 @@ class _Cleaner(HTMLParser):
         self._open.append((tag, emitted))
 
     def _image(self, values: dict[str, str]) -> None:
+        if text := emoji_text(values):
+            self._out.append(html.escape(text))
+            return
         url = _safe_url(image_address(values), self._base)
         if (
             url is None
@@ -157,7 +187,8 @@ class _Cleaner(HTMLParser):
         alt = f' alt="{html.escape(values["alt"])}"' if values.get("alt") else ""
         title = f' title="{html.escape(values["title"])}"' if values.get("title") else ""
         self._out.append(
-            f'<img src="{html.escape(url)}"{alt}{title} loading="lazy" decoding="async"'
+            f'<img src="{html.escape(url)}"{alt}{title}{_alignment(values)}'
+            ' loading="lazy" decoding="async"'
             ' referrerpolicy="no-referrer">'
         )
 

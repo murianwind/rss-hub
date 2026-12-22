@@ -1009,3 +1009,25 @@ def test_lazy_loaded_images_of_other_plugins_keep_their_address(name):
         page(f"<article><p>{LONG}</p>{image}</article>"), "https://x.example.com/"
     )
     assert text and 'src="https://cdn.example.com/real.jpg"' in text
+
+
+def test_full_text_keeps_emoji_as_characters_and_image_alignment():
+    emoji = "<img src='https://s.w.org/images/core/emoji/17.0.2/72x72/2611.png' class='wp-smiley' alt='☑'>"
+    picture = "<img src='https://cdn.example.com/a.jpg' class='alignleft size-medium' alt='도표'>"
+    text = extract_main_content(
+        page(
+            f"<article><p>{LONG}{emoji}</p><p>{picture}그림 옆으로 흐르는 다른 문단입니다.</p></article>"
+        ),
+        "https://x.example.com/",
+    )
+    assert text and "☑" in text and "s.w.org" not in text and 'class="alignleft"' in text
+
+
+def test_only_caption_boxes_pass_their_class_on_from_the_full_text():
+    box = "<div class='wp-caption alignright'><img src='https://cdn.example.com/a.jpg'>설명</div>"
+    other = "<div class='utility alignleft'>다른 상자의 문장입니다.</div>"
+    text = extract_main_content(
+        page(f"<article><p>{LONG}</p>{box}{other}</article>"), "https://x.example.com/"
+    )
+    assert text and 'class="wp-caption alignright"' in text
+    assert "<div>다른 상자의 문장입니다.</div>" in text
