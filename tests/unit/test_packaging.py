@@ -4,6 +4,7 @@
 `pip install .`로 설치하면 package-data에 없는 파일은 빠져서 서비스가 시작되지 못한다.
 """
 
+import re
 import tomllib
 from fnmatch import fnmatch
 from pathlib import Path
@@ -39,3 +40,15 @@ def test_the_data_folders_are_not_empty():
     folders = {Path(f).parts[1] for f in data_files()}
     assert folders == {"templates", "static"}
     assert {"web/static/app.css", "web/static/app.js"} <= set(data_files())
+
+
+def test_ci_tests_on_the_same_python_as_the_docker_image():
+    """배포 이미지의 Python과 다른 버전에서만 시험하면 그 버전의 동작 차이를 놓친다.
+
+    Dependabot이 이미지의 Python을 올리면 이 시험이 실패해서 CI 버전도 함께 올리게 한다.
+    """
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    image = set(re.findall(r"^FROM python:(\d+\.\d+)", dockerfile, re.MULTILINE))
+    tested = set(re.findall(r'python-version:\s*"(\d+\.\d+)"', ci))
+    assert len(image) == 1 and tested == image, f"이미지 {image}, CI {tested}"

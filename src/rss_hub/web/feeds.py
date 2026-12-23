@@ -348,24 +348,7 @@ def build_feed_router(
             return page(request, error=message, status_code=400)
         return done(form, "/feeds?saved=1", "saved")
 
-    # ---------- 편집, 삭제 ----------
-
-    @router.post("/feeds/{feed_id}/edit", response_class=HTMLResponse)
-    async def edit(request: Request, feed_id: int) -> Response:
-        form = await request.form()
-        request.state.feeds_next = str(form.get("next", ""))  # 오류 화면도 같은 필터로
-        try:
-            values = validate_feed_edit(
-                str(form.get("name", "")),
-                str(form.get("emoji", "")),
-                str(form.get("priority", "")),
-                str(form.get("max_entries", "")),
-            )
-        except FeedEditError as error:
-            return page(request, error=error.message, status_code=400)
-        if not feeds.update_feed(feed_id, values):
-            return page(request, error="피드를 찾을 수 없음", status_code=404)
-        return done(form, "/feeds?saved=1", "saved")
+    # ---------- 삭제 ----------
 
     @router.post("/feeds/{feed_id}/delete", response_class=HTMLResponse)
     async def delete(request: Request, feed_id: int) -> Response:
@@ -376,32 +359,6 @@ def build_feed_router(
         if not feeds.delete(feed_id):
             return page(request, error="피드를 찾을 수 없음", status_code=404)
         return done_after_delete(form, "/feeds?deleted=1", "deleted", "feed", feed_id)
-
-    # ---------- 카테고리, 웹훅 ----------
-
-    @router.post("/feeds/{feed_id}/category", response_class=HTMLResponse)
-    async def set_category(request: Request, feed_id: int) -> Response:
-        form = await request.form()
-        request.state.feeds_next = str(form.get("next", ""))  # 오류 화면도 같은 필터로
-        try:
-            found = feeds.set_feed_category(feed_id, id_or_none(form.get("category_id")))
-        except FeedRuleError as error:
-            return page(request, error=error.message, status_code=400)
-        if not found:
-            return page(request, error="피드를 찾을 수 없음", status_code=404)
-        return done(form, "/feeds?saved=1", "saved")
-
-    @router.post("/feeds/{feed_id}/webhook", response_class=HTMLResponse)
-    async def set_webhook(request: Request, feed_id: int) -> Response:
-        form = await request.form()
-        request.state.feeds_next = str(form.get("next", ""))  # 오류 화면도 같은 필터로
-        try:
-            found = feeds.set_feed_webhook(feed_id, id_or_none(form.get("webhook_id")))
-        except FeedRuleError as error:
-            return page(request, error=error.message, status_code=400)
-        if not found:
-            return page(request, error="피드를 찾을 수 없음", status_code=404)
-        return done(form, "/feeds?saved=1", "saved")
 
     # ---------- 내보내기 ----------
 

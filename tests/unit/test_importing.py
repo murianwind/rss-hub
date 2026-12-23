@@ -1,7 +1,7 @@
 import pytest
 
 from rss_hub.domain.importing import (
-    EVERY_SLOT,
+    AWESOME_BLOGS,
     GIZMODO,
     MAX_FEEDS,
     MAX_UPLOAD_BYTES,
@@ -331,8 +331,10 @@ def test_gizmodo_is_recognised_by_name_feed_address_or_site_address(name, url, h
     assert suggest_preset(name, url, html_url) == GIZMODO
 
 
-def test_awesome_blogs_gets_the_every_slot_preset():
-    assert suggest_preset("목록", "https://awesome-blogs.petabytes.org/feed.xml", "") == EVERY_SLOT
+def test_awesome_blogs_gets_its_preset():
+    assert (
+        suggest_preset("목록", "https://awesome-blogs.petabytes.org/feed.xml", "") == AWESOME_BLOGS
+    )
 
 
 @pytest.mark.parametrize(
@@ -342,13 +344,14 @@ def test_ordinary_feeds_get_no_preset(name, url):
     assert suggest_preset(name, url, "") is None
 
 
-def test_preset_values_match_the_old_behaviour():
-    assert (GIZMODO.poll_priority, GIZMODO.max_entries, GIZMODO.emoji) == ("every_slot", 120, "🧪")
-    assert (EVERY_SLOT.poll_priority, EVERY_SLOT.max_entries, EVERY_SLOT.emoji) == (
-        "every_slot",
+def test_presets_set_only_the_limit_and_the_emoji():
+    assert (GIZMODO.max_entries, GIZMODO.emoji) == (120, "🧪")
+    assert (AWESOME_BLOGS.label, AWESOME_BLOGS.max_entries, AWESOME_BLOGS.emoji) == (
+        "awesome-blogs",
         50,
         "📢",
     )
+    assert not hasattr(GIZMODO, "poll_priority")  # 점검 빈도는 자동으로 정한다
 
 
 def test_presets_are_suggested_only_for_new_feeds():

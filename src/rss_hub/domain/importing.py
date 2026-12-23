@@ -15,7 +15,6 @@ from defusedxml import ElementTree as SafeElementTree
 from defusedxml.common import DefusedXmlException
 
 from rss_hub.domain.feed_url import FeedUrlError, feed_url_key, validate_feed_url
-from rss_hub.domain.schedule import PRIORITY_EVERY_SLOT
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 MAX_FEEDS = 2000
@@ -117,16 +116,18 @@ def _parse_opml(data: bytes) -> list[RawEntry]:
 
 @dataclass(frozen=True)
 class Preset:
+    """가져올 때 피드에 붙이는 이모지와 최대 검사 항목 수. 점검 빈도는 자동이라 넣지 않는다."""
+
     key: str
     label: str
-    poll_priority: str
     max_entries: int | None
     emoji: str
 
 
-GIZMODO = Preset("gizmodo", "Gizmodo", PRIORITY_EVERY_SLOT, 120, "🧪")
-EVERY_SLOT = Preset("every_slot", "매 슬롯 점검", PRIORITY_EVERY_SLOT, 50, "📢")
-PRESETS = {preset.key: preset for preset in (GIZMODO, EVERY_SLOT)}
+GIZMODO = Preset("gizmodo", "Gizmodo", 120, "🧪")
+# 키는 미리보기를 저장해 둔 동안 바뀌지 않게 예전 이름(every_slot) 그대로 둔다
+AWESOME_BLOGS = Preset("every_slot", "awesome-blogs", 50, "📢")
+PRESETS = {preset.key: preset for preset in (GIZMODO, AWESOME_BLOGS)}
 
 
 def suggest_preset(name: str, url: str, html_url: str) -> Preset | None:
@@ -135,7 +136,7 @@ def suggest_preset(name: str, url: str, html_url: str) -> Preset | None:
     if "gizmodo" in haystack:
         return GIZMODO
     if "awesome-blogs" in haystack:
-        return EVERY_SLOT
+        return AWESOME_BLOGS
     return None
 
 

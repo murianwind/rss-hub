@@ -331,65 +331,16 @@ def test_without_feeds_the_page_points_to_the_import(client):
     )
 
 
-def test_a_feed_webhook_can_be_set_and_the_page_shows_it(client, app, feeds):
+def test_the_page_shows_the_feeds_own_webhook(client, app, feeds):
     webhook_id = app.state.settings_service.add_webhook("dev", WEBHOOK)
-    feed_id = feeds.add("https://a.example.com/rss", "A")
-    response = client.post(f"/feeds/{feed_id}/webhook", data={"webhook_id": str(webhook_id)})
-    assert response.status_code == 303 and response.headers["location"] == "/feeds?saved=1"
-    assert feeds.get(feed_id).webhook_id == webhook_id
+    feeds.add("https://a.example.com/rss", "A", webhook_id=webhook_id)
     assert "개별 웹훅 &#39;dev&#39;" in client.get("/feeds").text  # 따옴표는 이스케이프된다
-    client.post(f"/feeds/{feed_id}/webhook", data={"webhook_id": ""})
-    assert feeds.get(feed_id).webhook_id is None
 
 
 def test_a_feed_in_a_category_shows_that_it_follows_the_categorys_webhook(client, feeds):
     category = create_category(feeds, "뉴스")
     feeds.add("https://a.example.com/rss", "A", category_id=category)
     assert "카테고리 &#39;뉴스&#39;의 웹훅을 따름" in client.get("/feeds").text
-
-
-def test_a_webhook_cannot_be_forced_onto_a_feed_in_a_category(client, app, feeds):
-    webhook_id = app.state.settings_service.add_webhook("dev", WEBHOOK)
-    category = create_category(feeds, "뉴스")
-    feed_id = feeds.add("https://a.example.com/rss", "A", category_id=category)
-    response = client.post(f"/feeds/{feed_id}/webhook", data={"webhook_id": str(webhook_id)})
-    assert (
-        response.status_code == 400
-        and "카테고리에 속한 피드는 웹훅을 지정할 수 없음" in response.text
-    )
-    assert feeds.get(feed_id).webhook_id is None
-
-
-def test_a_feed_can_join_and_leave_a_category(client, feeds):
-    category = create_category(feeds, "뉴스")
-    feed_id = feeds.add("https://a.example.com/rss", "A")
-    assert (
-        client.post(f"/feeds/{feed_id}/category", data={"category_id": str(category)}).status_code
-        == 303
-    )
-    assert feeds.get(feed_id).category_id == category
-    client.post(f"/feeds/{feed_id}/category", data={"category_id": ""})
-    assert feeds.get(feed_id).category_id is None
-
-
-def test_a_feed_with_a_webhook_cannot_join_a_category_from_the_page(client, app, feeds):
-    webhook_id = app.state.settings_service.add_webhook("dev", WEBHOOK)
-    category = create_category(feeds, "뉴스")
-    feed_id = feeds.add("https://a.example.com/rss", "A", webhook_id=webhook_id)
-    response = client.post(f"/feeds/{feed_id}/category", data={"category_id": str(category)})
-    assert response.status_code == 400 and "먼저 웹훅 지정을 해제하세요" in response.text
-    assert feeds.get(feed_id).category_id is None
-
-
-def test_unknown_feeds_give_404(client):
-    assert client.post("/feeds/999/category", data={"category_id": ""}).status_code == 404
-    assert client.post("/feeds/999/webhook", data={"webhook_id": ""}).status_code == 404
-
-
-def test_a_webhook_that_does_not_exist_is_refused_for_a_feed(client, feeds):
-    feed_id = feeds.add("https://a.example.com/rss", "A")
-    response = client.post(f"/feeds/{feed_id}/webhook", data={"webhook_id": "999"})
-    assert response.status_code == 400 and "웹훅을 찾을 수 없음" in response.text
 
 
 def test_feed_names_are_escaped_on_the_page(client, feeds):

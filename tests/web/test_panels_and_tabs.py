@@ -133,16 +133,16 @@ def test_the_feed_panel_explains_that_a_category_and_a_webhook_exclude_each_othe
 def test_saving_the_feed_panel_returns_to_the_reading_screen(world):
     response = post(
         world,
-        f"/feeds/{world.f_free}/edit",
+        f"/feeds/{world.f_free}/settings",
         name="새 이름",
+        url=world.feeds.get(world.f_free).url,
         emoji="📰",
-        priority="every_slot",
         max_entries="7",
         next="/reader",
     )
     assert response.headers["location"] == "/reader?toast=saved"
     feed = world.feeds.get(world.f_free)
-    assert (feed.name, feed.poll_priority, feed.max_entries) == ("새 이름", "every_slot", 7)
+    assert (feed.name, feed.max_entries) == ("새 이름", 7)
 
 
 def test_the_category_panel_is_one_form_for_name_and_webhook_without_delete(world):

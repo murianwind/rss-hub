@@ -335,6 +335,11 @@ MIGRATIONS: tuple[Migration, ...] = (
     CREATE INDEX activity_log_by_time ON activity_log(at);
     CREATE INDEX activity_log_by_kind ON activity_log(kind, at);
     """,
+    # 22: 11번 뒤에도 OPML 가져오기 프리셋이 "매 슬롯" 점검을 저장했다. 이제 프리셋은 점검 빈도를
+    # 바꾸지 않으므로, 그렇게 저장된 피드도 활동량에 따른 자동 배정으로 돌린다
+    """
+    UPDATE feeds SET poll_priority = 'normal' WHERE poll_priority != 'normal';
+    """,
 )
 
 
