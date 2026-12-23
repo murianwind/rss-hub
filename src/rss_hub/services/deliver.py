@@ -106,6 +106,8 @@ class DeliveryService:
         names = {w.id: w.name for w in self._settings.list_webhooks()}
         topics = self._topics.list_all()
         state = _Run()
+        # 진행률의 분모는 이번 실행에서 처리할 수 있는 최대 글 수다. 보낼 곳이 남은 글 수는 글마다
+        # 목적지를 정해 봐야 알 수 있어서, 거부된 글이 섞이면 끝날 때 분모까지 한 번에 오른다
         total = min(len(ready), MAX_ARTICLES_PER_RUN)
         done = 0
         for article in ready:
@@ -172,7 +174,11 @@ class DeliveryService:
                 "설정 화면에서 기본 웹훅을 지정하세요.",
             )
             return True
-        self._topics.record_matches(article.id, matches)
+        pending = [
+            d for d in self._deliveries.ensure(article.id, targets) if d.status == STATUS_PENDING
+        ]  # 이미 보냈거나, 웹훅이 거부해서 더 시도하지 않는 목적지는 뺀다
+        if pending:  # 보낼 곳이 없는 글은 매 실행 다시 기록하지 않는다(처음 시도할 때 기록했다)
+            self._topics.record_matches(article.id, matches)
 
         message = build_message(
             site=feed.name,
@@ -183,11 +189,7 @@ class DeliveryService:
             link_url=article_url(config.base_url, article.id),
             tz=config.timezone,
         )
-        attempted = False
-        for delivery in self._deliveries.ensure(article.id, targets):
-            if delivery.status != STATUS_PENDING:
-                continue  # 이미 보냈거나, 웹훅이 거부해서 더 시도하지 않는 목적지
-            attempted = True
+        for delivery in pending:
             if not self._send_one(delivery, message, names, state):
                 state.stop = True
                 break
@@ -201,7 +203,7 @@ class DeliveryService:
         if current and all(d.status == STATUS_SENT for d in current):
             self._articles.mark_delivered(article.id)
             state.delivered += 1
-        return attempted
+        return bool(pending)
 
     # ---------- 목적지 하나 ----------
 

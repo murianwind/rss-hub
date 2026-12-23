@@ -52,13 +52,13 @@ jobs ──▶ services
 
 ## 백업과 복원
 
-`domain/backup.py`가 파일 모양을 검사하고, `storage/backup.py`가 읽고 쓰고, `services/backup.py`가 설정 값을 검증한다. 파일은 JSON 하나이며 `webhooks`(id와 이름만), `roles`(기본·시스템 웹훅의 이름), `tables`(categories, topics, feeds, feed_stats, articles, article_topics, deliveries, seen_guids, settings)로 이루어진다. 내보내기는 한 시점의 내용을 조각으로 흘려 보낸다. 복원은 `BEGIN IMMEDIATE` 트랜잭션 안에서 표를 비우고 파일의 행을 넣으며, 웹훅 번호는 이름으로 현재 웹훅에 다시 연결한다(없으면 해제하고 결과에 알림). `secrets`, `settings_audit`, `llm_usage`, `alert_log`, `job_runs`, 모델 목록과 벤치마크는 대상이 아니다. 다만 `alert_log` 가운데 피드 번호로 센 피드 오류·복구 알림 기록(`feed_error:`, `feed_recovered:`)은 피드 번호가 바뀔 수 있어서 복원할 때 지운다.
+`domain/backup.py`가 파일 모양을 검사하고, `storage/backup.py`가 읽고 쓰고, `services/backup.py`가 설정 값을 검증한다. 파일은 JSON 하나이며 `webhooks`(id와 이름만), `roles`(기본·시스템 웹훅의 이름), `tables`(categories, topics, topic_dismissed, feeds, feed_stats, articles, article_topics, deliveries, seen_guids, settings)로 이루어진다. `topic_dismissed`(키워드 개선에서 지운 제안)는 나중에 더한 표라 이 표가 없는 예전 백업도 복원한다. 내보내기는 한 시점의 내용을 조각으로 흘려 보낸다. 복원은 `BEGIN IMMEDIATE` 트랜잭션 안에서 표를 비우고 파일의 행을 넣으며, 웹훅 번호는 이름으로 현재 웹훅에 다시 연결한다(없으면 해제하고 결과에 알림). `secrets`, `settings_audit`, `llm_usage`, `alert_log`, `job_runs`, 모델 목록과 벤치마크는 대상이 아니다. 다만 `alert_log` 가운데 피드 번호로 센 피드 오류·복구 알림 기록(`feed_error:`, `feed_recovered:`)은 피드 번호가 바뀔 수 있어서 복원할 때 지운다.
 
 ## 저장소
 
 SQLite 파일 하나(`/data/rss_hub.db`)입니다. 연결은 요청마다 열고, 성공하면 커밋하고 실패하면 버립니다. 마이그레이션은 `storage/migrations.py`의 번호 순서 목록이며 처음 연결할 때 적용됩니다. 시각은 UTC ISO 8601 문자열로 저장합니다(`storage/timestamps.py`).
 
-표: `settings`, `secrets`, `settings_audit`, `webhooks`, `categories`, `feeds`, `feed_stats`, `seen_guids`, `articles`, `deliveries`, `topics`, `article_topics`, `llm_usage`, `alert_log`, `import_staging`, `job_runs`, `model_catalog`, `benchmark_runs`, `benchmark_scores`.
+표: `settings`, `secrets`, `settings_audit`, `webhooks`, `categories`, `feeds`, `feed_stats`, `seen_guids`, `articles`, `deliveries`, `topics`, `topic_dismissed`, `article_topics`, `llm_usage`, `alert_log`, `import_staging`, `job_runs`, `model_catalog`, `benchmark_runs`, `benchmark_scores`.
 
 ## 보안 장치
 
