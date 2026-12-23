@@ -15,6 +15,7 @@ MAX_BACKUP_BYTES = 100 * 1024 * 1024  # 올릴 수 있는 파일의 최대 크�
 TABLE_ORDER = (
     "categories",
     "topics",
+    "topic_dismissed",
     "feeds",
     "feed_stats",
     "articles",
@@ -23,6 +24,8 @@ TABLE_ORDER = (
     "seen_guids",
     "settings",
 )
+# 나중에 백업에 더한 표. 이 표가 없는 예전 백업은 빈 표로 보고 복원한다.
+OPTIONAL_TABLES = frozenset({"topic_dismissed"})
 WEBHOOK_COLUMN = "webhook_id"
 WEBHOOK_TABLES = ("categories", "topics", "feeds", "deliveries")
 ROLES = ("default", "system")
@@ -75,7 +78,8 @@ def _check_webhooks(document: dict[str, Any]) -> None:
 
 def _check_tables(document: dict[str, Any]) -> None:
     tables = document.get("tables")
-    if not isinstance(tables, dict) or set(tables) != set(TABLE_ORDER):
+    required = set(TABLE_ORDER) - OPTIONAL_TABLES
+    if not isinstance(tables, dict) or not required <= set(tables) <= set(TABLE_ORDER):
         raise BackupError("백업 파일에 빠졌거나 모르는 항목이 있습니다")
     for rows in tables.values():
         if not isinstance(rows, list):

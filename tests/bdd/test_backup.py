@@ -1,11 +1,15 @@
 """22_backup.feature: 백업 내려받기와 복원."""
 
 import json
+import threading
 from types import SimpleNamespace
 
 import pytest
 from pytest_bdd import given, parsers, then, when
 
+from rss_hub.domain.backup import parse_backup
+from rss_hub.services.backup import BackupService
+from rss_hub.storage.backup import SCHEMA_VERSION, BackupRepository
 from rss_hub.storage.feeds import STATUS_ACTIVE
 from tests.bdd.binding import bind
 from tests.keywords.backup import (
@@ -17,7 +21,7 @@ from tests.keywords.backup import (
 )
 from tests.keywords.page import text_of
 
-bind(globals(), "22_backup.feature", [f"BAK-{n:02d}" for n in range(1, 11)])
+bind(globals(), "22_backup.feature", [f"BAK-{n:02d}" for n in range(1, 14)])
 
 MAX_BYTES = 100 * 1024 * 1024
 
@@ -242,3 +246,81 @@ def _backup_screen(ctx):
     html = ctx.response.text
     assert 'href="/backup/export"' in html
     assert 'action="/backup/restore"' in html and 'type="file"' in html
+
+
+def topic_named(world, name):
+    world.topics.ensure_defaults()
+    return next(t for t in world.topics.list_all() if t.name == name)
+
+
+def read_each_chunk_on_a_new_thread(chunks):
+    """조각마다 새 스레드에서 다음 조각을 가져온다(스트리밍 응답이 스레드 풀에서 하는 일).
+
+    끝난 스레드의 번호는 다시 쓰일 수 있어서, 다 읽을 때까지 스레드를 살려 두어 번호를 다르게 한다.
+    """
+    finished = threading.Event()
+    workers, pieces = [], []
+    while True:
+        box: dict = {}
+        produced = threading.Event()
+
+        def pull(box=box, produced=produced):
+            try:
+                box["chunk"] = next(chunks)
+            except StopIteration:
+                pass
+            except BaseException as error:  # 스레드 안의 오류를 시험 스레드로 넘긴다
+                box["error"] = error
+            produced.set()
+            finished.wait()
+
+        worker = threading.Thread(target=pull)
+        worker.start()
+        workers.append(worker)
+        produced.wait()
+        if "chunk" not in box:
+            break
+        pieces.append(box["chunk"])
+    finished.set()
+    for worker in workers:
+        worker.join()
+    if "error" in box:
+        raise box["error"]
+    return "".join(pieces)
+
+
+@when("백업 파일의 조각을 매번 새 스레드에서 읽는다")
+def _read_on_threads(world, ctx):
+    service = BackupService(
+        BackupRepository(world.parts.db, world.parts.clock), world.parts.clock, "t"
+    )
+    _, chunks = service.export()
+    ctx.data = read_each_chunk_on_a_new_thread(chunks).encode()
+
+
+@then("읽은 파일은 올바른 백업 파일이다")
+def _valid_file(ctx):
+    document = parse_backup(ctx.data, max_schema_version=SCHEMA_VERSION)
+    assert len(document["tables"]["articles"]) == 1
+
+
+@given(parsers.parse('주제 "{topic}"의 키워드 제안 "{word}"를 지웠다'))
+def _dismiss(world, topic, word):
+    assert world.topics.dismiss_suggestion(topic_named(world, topic).id, "add", word)
+
+
+@then(parsers.parse('주제 "{topic}"의 지운 제안에 "{word}"가 있다'))
+def _dismissed_kept(world, topic, word):
+    assert ("add", word) in world.topics.dismissed_suggestions(topic_named(world, topic).id)
+
+
+@when("지운 제안 기록을 뺀 예전 백업 파일로 복원한다")
+def _restore_older(world, ctx):
+    ctx.response = restore_backup(
+        world, edited(ctx.data, lambda d: d["tables"].pop("topic_dismissed"))
+    )
+
+
+@then("복원했다고 보인다")
+def _restored(ctx):
+    assert ctx.response.status_code == 200 and "복원했습니다" in text_of(ctx.response)

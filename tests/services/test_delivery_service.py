@@ -242,6 +242,82 @@ def test_at_most_twenty_five_articles_are_sent_per_run(env):
     assert len(env.sender.calls) == 30
 
 
+def test_articles_without_a_destination_left_do_not_use_up_the_batch_of_twenty_five(env):
+    dead_feed = env.add_feed("Dead", webhook="dev")
+    for minute in range(26):
+        env.add_ready_article(
+            feed_id=dead_feed, published=datetime(2026, 10, 16, 1, minute, tzinfo=UTC)
+        )
+    env.sender.will(webhook_url("dev"), *[http(404)] * 26)
+    env.service.run()  # 25개가 영구 실패가 된다
+    env.service.run()  # 남은 1개도 영구 실패가 된다
+    assert len(env.sender.to("dev")) == 26
+    for _ in range(30):
+        env.add_ready_article(published=datetime(2026, 10, 16, 2, 0, tzinfo=UTC))
+    report = env.service.run()
+    assert len(env.sender.to("rss")) == 25 and report.delivered == 25
+    assert len(env.sender.to("dev")) == 26  # 거부된 글은 다시 보내지 않는다
+    env.service.run()
+    assert len(env.sender.to("rss")) == 30
+
+
+def test_progress_counts_only_articles_with_a_destination_left(env):
+    steps = []
+    env.service._progress = lambda done, total: steps.append((done, total))
+    dead_feed = env.add_feed("Dead", webhook="dev")
+    env.add_ready_article(feed_id=dead_feed, published=datetime(2026, 10, 16, 1, tzinfo=UTC))
+    env.sender.will(webhook_url("dev"), http(404))
+    env.service.run()
+    env.add_ready_article(published=datetime(2026, 10, 16, 2, tzinfo=UTC))
+    steps.clear()
+    env.service.run()
+    assert steps == [(0, 2), (0, 2), (2, 2)]
+
+
+def test_more_than_twenty_five_refused_articles_go_to_a_new_feed_webhook_25_at_a_time(env):
+    dead_feed = env.add_feed("Dead", webhook="dev")
+    for minute in range(30):
+        env.add_ready_article(
+            feed_id=dead_feed, published=datetime(2026, 10, 16, 1, minute, tzinfo=UTC)
+        )
+    env.sender.will(webhook_url("dev"), *[http(404)] * 30)
+    env.service.run()
+    env.service.run()
+    assert len(env.sender.to("dev")) == 30
+    env.feeds.set_feed_webhook(dead_feed, env.webhooks["gizmodo"])
+    report = env.service.run()
+    assert len(env.sender.to("gizmodo")) == 25 and report.delivered == 25
+    env.service.run()
+    assert len(env.sender.to("gizmodo")) == 30 and len(env.sender.to("dev")) == 30
+
+
+def test_an_ott_article_refused_by_the_default_webhook_counts_once_and_goes_only_to_ott(env):
+    article_id = env.add_ready_article(title="Netflix movie", topics=("OTT",))
+    env.sender.will(webhook_url("rss"), http(404))
+    env.sender.will(webhook_url("ott"), http(503))
+    env.service.run()
+    assert env.statuses(article_id) == {
+        "rss:primary": "failed_permanent",
+        "ott:topic:OTT": "pending",
+    }
+    for minute in range(25):
+        env.add_ready_article(published=datetime(2026, 10, 16, 6, minute, tzinfo=UTC))
+    env.service.run()
+    assert len(env.sender.to("ott")) == 2 and len(env.sender.to("rss")) == 1 + 24
+    assert env.statuses(article_id) == {"rss:primary": "failed_permanent", "ott:topic:OTT": "sent"}
+
+
+def test_matches_are_not_written_again_for_an_article_with_no_destination_left(env, monkeypatch):
+    env.add_ready_article(title="Netflix movie", topics=("OTT",))
+    env.sender.will(webhook_url("rss"), http(404), http(404))
+    env.sender.will(webhook_url("ott"), http(404))
+    env.service.run()
+    written = []
+    monkeypatch.setattr(env.topics, "record_matches", lambda *args: written.append(args))
+    env.service.run()
+    assert written == []
+
+
 # ---------- 목적지마다 따로 기록 ----------
 
 

@@ -3,6 +3,8 @@
 - 목적지는 피드, 카테고리, 기본 웹훅 순으로 정하고, OTT 글은 OTT 웹훅을 더한다.
 - 목적지마다 결과를 따로 기록해서, 실패한 곳만 다시 보낸다.
   모두 보냈을 때만 글을 delivered로 바꾼다.
+- 한 번에 보내는 글 수(25개)는 보낼 목적지가 남은 글로만 센다. 웹훅이 거부해서 더 보낼 곳이
+  없는 글은 ready로 남아(웹훅 지정을 바꾸면 새 목적지로 보낸다) 다른 글의 발송을 막지 않는다.
 - 서비스 주소가 없으면 링크 없는 알림이 나가므로 발송을 보류한다.
 - 웹훅 주소(토큰 포함)는 기록, 로그, 알림 문구에 넣지 않는다.
 """
@@ -104,19 +106,24 @@ class DeliveryService:
         names = {w.id: w.name for w in self._settings.list_webhooks()}
         topics = self._topics.list_all()
         state = _Run()
-        batch = ready[:MAX_ARTICLES_PER_RUN]
-        for done, article in enumerate(batch):
-            self._progress(done, len(batch))
-            if state.stop:
+        # 진행률의 분모는 이번 실행에서 처리할 수 있는 최대 글 수다. 보낼 곳이 남은 글 수는 글마다
+        # 목적지를 정해 봐야 알 수 있어서, 거부된 글이 섞이면 끝날 때 분모까지 한 번에 오른다
+        total = min(len(ready), MAX_ARTICLES_PER_RUN)
+        done = 0
+        for article in ready:
+            if done >= MAX_ARTICLES_PER_RUN or state.stop:
                 break
+            self._progress(done, total)
             if self._stop_requested():  # 서비스 종료 중: 지금 글까지 마치고 나머지는 ready로 남긴다
                 state.stopped_early = True
                 break
             try:
-                self._deliver_article(article, topics, config, names, state)
+                if self._deliver_article(article, topics, config, names, state):
+                    done += 1
             except Exception:
+                done += 1  # 오류가 난 글도 한 건으로 센다(같은 실행에서 끝없이 고르지 않게)
                 logger.exception("글 발송 중 예상하지 못한 오류: article_id=%s", article.id)
-        self._progress(len(batch), len(batch))
+        self._progress(total, total)
         return DeliveryReport(
             considered=len(ready),
             delivered=state.delivered,
@@ -136,10 +143,11 @@ class DeliveryService:
         config: AppSettings,
         names: dict[int, str],
         state: _Run,
-    ) -> None:
+    ) -> bool:
+        """글 하나를 처리한다. 보낼 목적지가 있었으면(또는 발송을 멈췄으면) True."""
         feed = self._feeds.get(article.feed_id)
         if feed is None:
-            return
+            return False
         flags = self._topics.flags_for(article.id)  # 사용자가 싫어요로 뺀 것과 "주제로" 넣은 것
         matches = {}
         for topic in topics:
@@ -165,8 +173,12 @@ class DeliveryService:
                 "기본 웹훅 필요: 발송을 기다리는 글이 있지만 보낼 웹훅이 지정되어 있지 않습니다. "
                 "설정 화면에서 기본 웹훅을 지정하세요.",
             )
-            return
-        self._topics.record_matches(article.id, matches)
+            return True
+        pending = [
+            d for d in self._deliveries.ensure(article.id, targets) if d.status == STATUS_PENDING
+        ]  # 이미 보냈거나, 웹훅이 거부해서 더 시도하지 않는 목적지는 뺀다
+        if pending:  # 보낼 곳이 없는 글은 매 실행 다시 기록하지 않는다(처음 시도할 때 기록했다)
+            self._topics.record_matches(article.id, matches)
 
         message = build_message(
             site=feed.name,
@@ -177,9 +189,7 @@ class DeliveryService:
             link_url=article_url(config.base_url, article.id),
             tz=config.timezone,
         )
-        for delivery in self._deliveries.ensure(article.id, targets):
-            if delivery.status != STATUS_PENDING:
-                continue  # 이미 보냈거나, 웹훅이 거부해서 더 시도하지 않는 목적지
+        for delivery in pending:
             if not self._send_one(delivery, message, names, state):
                 state.stop = True
                 break
@@ -193,6 +203,7 @@ class DeliveryService:
         if current and all(d.status == STATUS_SENT for d in current):
             self._articles.mark_delivered(article.id)
             state.delivered += 1
+        return bool(pending)
 
     # ---------- 목적지 하나 ----------
 

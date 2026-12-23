@@ -23,17 +23,23 @@ class Database:
         self._lock = threading.Lock()
 
     @contextmanager
-    def connect(self) -> Iterator[sqlite3.Connection]:
+    def connect(self, *, any_thread: bool = False) -> Iterator[sqlite3.Connection]:
+        """any_thread=True는 한 번에 한 스레드만 쓰지만 쓰는 스레드가 바뀔 수 있는 연결이다.
+
+        스트리밍 응답의 동기 제너레이터는 조각마다 스레드 풀의 다른 스레드에서 이어 실행된다.
+        """
         self._ensure_ready()
-        conn = self._open()
+        conn = self._open(check_same_thread=not any_thread)
         try:
             yield conn
             conn.commit()
         finally:
             conn.close()  # 커밋하지 않고 닫으면 SQLite가 변경을 버린다(오류 시 되돌리기)
 
-    def _open(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self._path, timeout=BUSY_TIMEOUT_SECONDS)
+    def _open(self, *, check_same_thread: bool = True) -> sqlite3.Connection:
+        conn = sqlite3.connect(
+            self._path, timeout=BUSY_TIMEOUT_SECONDS, check_same_thread=check_same_thread
+        )
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         return conn
