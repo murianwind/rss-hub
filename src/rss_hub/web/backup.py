@@ -7,6 +7,7 @@
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from starlette.datastructures import UploadFile
@@ -66,7 +67,10 @@ def build_backup_router(service: BackupService, templates: Jinja2Templates) -> A
         if len(data) > MAX_BACKUP_BYTES:
             return result_page(request, error=TOO_LARGE, status_code=413)
         try:
-            result = service.restore(data)
+            # 스레드 풀에서 복원해 그동안 화면과 /healthz는 응답한다. 복원 트랜잭션이 끝날 때까지
+            # 다른 쓰기 요청은 잠금을 기다리고, 5초(BUSY_TIMEOUT_SECONDS)를 넘기면 실패할 수 있다.
+            # 복원은 드물게 직접 하는 작업이라 따로 막지 않는다
+            result = await run_in_threadpool(service.restore, data)
         except BackupError as error:
             return result_page(request, error=error.message, status_code=400)
         return result_page(request, result=result)

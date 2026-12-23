@@ -24,7 +24,7 @@ from tests.fakes.page_html import (
     listing,
 )
 
-bind(globals(), "29_publish_date.feature", [f"PBD-{n:02d}" for n in range(1, 13)])
+bind(globals(), "29_publish_date.feature", [f"PBD-{n:02d}" for n in range(1, 14)])
 
 KST = timezone(timedelta(hours=9))
 LIST_URL = f"{BASE}/news"
@@ -161,6 +161,42 @@ def _baseline_page(env, ctx):
 def _baseline_rss(env, ctx):
     ctx.rss_feed, url = env.add_feed(1, status=STATUS_BASELINE)
     env.fetcher.serve(url, [entry(published=None)])
+
+
+MANY_SLUGS = tuple(f"m{n}" for n in range(1, 13))
+
+
+def many_urls(slugs):
+    return [f"{BASE}/news/{slug}" for slug in slugs]
+
+
+@given(
+    "활성 상태의 웹페이지 구독에 날짜 없는 새 글이 12개 나타났고 글 페이지의 발행일은 모두 어제이다"
+)
+def _many_old_posts(env, ctx):
+    ctx.feed = env.page_feed(STATUS_ACTIVE)
+    env.pages.page(LIST_URL, listing([(s, f"{POST_TITLE} {s}", None) for s in MANY_SLUGS]))
+    for url in many_urls(MANY_SLUGS):
+        env.pages.page(url, dated_article_html(1, head=meta("2026-10-15T09:00:00+09:00")))
+
+
+@then("앞의 10개만 글 페이지를 확인해 이미 본 글로 기록되고 저장된 글은 없다")
+def _first_ten_checked(env):
+    assert env.collected() == []
+    assert all(env.articles.is_seen(url) for url in many_urls(MANY_SLUGS[:10]))
+    assert [env.pages.page_calls.count(url) for url in many_urls(MANY_SLUGS[10:])] == [0, 0]
+
+
+@then("나머지 2개는 이미 본 글로 기록되지 않는다")
+def _rest_not_seen(env):
+    assert not any(env.articles.is_seen(url) for url in many_urls(MANY_SLUGS[10:]))
+
+
+@then("나머지 2개도 글 페이지를 확인해 이미 본 글로 기록되고 저장된 글은 없다")
+def _rest_checked(env):
+    assert env.collected() == []
+    assert all(env.articles.is_seen(url) for url in many_urls(MANY_SLUGS[10:]))
+    assert [env.pages.page_calls.count(url) for url in many_urls(MANY_SLUGS)] == [1] * 12
 
 
 @when("수집한다")

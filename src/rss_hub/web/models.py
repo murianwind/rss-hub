@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
@@ -206,7 +207,7 @@ def build_model_router(
         kind, message = (
             ("error", "값이 비어 있음")
             if not candidate
-            else _key_result(llm_client.check_key(candidate))
+            else _key_result(await run_in_threadpool(llm_client.check_key, candidate))
         )
         saved = kind == "ok"
         if saved:
@@ -227,7 +228,7 @@ def build_model_router(
 
     @router.post("/models/scan", response_class=HTMLResponse)
     async def scan(request: Request) -> Response:
-        report = scanner.scan()
+        report = await run_in_threadpool(scanner.scan)
         if not report.ok:
             return page(request, error=report.error, status_code=502)
         parts = [f"무료 텍스트 모델 {len(report.models)}개"]

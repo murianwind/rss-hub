@@ -257,7 +257,7 @@ def build_feed_router(
         form = await request.form()
         request.state.feeds_next = str(form.get("next", ""))  # 오류 화면도 같은 필터로
         url = str(form.get("url", ""))
-        result = registration.discover(url)
+        result = await run_in_threadpool(registration.discover, url)
         if form.get("pick"):  # 피드 설정의 주소 "변경": 후보만 조각으로 돌려준다(등록하지 않는다)
             return templates.TemplateResponse(request, "_pick_results.html", {"result": result})
         return add_panel(
@@ -274,7 +274,8 @@ def build_feed_router(
         form = await request.form()
         request.state.feeds_next = str(form.get("next", ""))  # 오류 화면도 같은 필터로
         url = str(form.get("url", ""))
-        result = registration.register(
+        result = await run_in_threadpool(
+            registration.register,
             url,
             name=str(form.get("name", "")),
             category_id=id_or_none(form.get("category_id")),

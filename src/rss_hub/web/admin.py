@@ -6,6 +6,7 @@ from datetime import UTC, datetime, tzinfo
 from typing import Any, Protocol
 
 from fastapi import APIRouter, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
@@ -418,8 +419,10 @@ def build_admin_router(
             return render_discord(
                 request, status_code=404, test_result=("error", "웹훅을 찾을 수 없습니다")
             )
-        result = sender.send(
-            url, f"✅ RSS Hub 시험 메시지입니다. 웹훅 '{name}'이 정상으로 연결되었습니다."
+        result = await run_in_threadpool(
+            sender.send,
+            url,
+            f"✅ RSS Hub 시험 메시지입니다. 웹훅 '{name}'이 정상으로 연결되었습니다.",
         )
         if 200 <= result.status < 300:
             return render_discord(

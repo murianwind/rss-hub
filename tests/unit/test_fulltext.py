@@ -911,6 +911,8 @@ NAVER_SHELL = (
         ("<p>그냥 짧은 글입니다.</p>", None),
         ("<script>location.replace('javascript:alert(1)')</script>", None),
         ("<script>location.replace('/x')</script>" + "x" * MAX_SHELL_LENGTH, None),
+        ("<script>location.replace('http://[')</script>", None),  # 깨진 주소
+        ('<meta http-equiv="refresh" content="0; url=//[bad">', None),
     ],
 )
 def test_a_short_shell_page_that_only_redirects_gives_its_target(html, expected):
