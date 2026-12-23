@@ -2,7 +2,7 @@
 
 import logging
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -12,6 +12,7 @@ from pytest_bdd import given, parsers, then, when
 
 from rss_hub.adapters.openrouter_client import OpenRouterClient
 from rss_hub.domain.message import article_url, build_message
+from rss_hub.domain.routing import PRIMARY, Target
 from rss_hub.services.llm_gateway import LlmGateway, LlmOutage
 from rss_hub.services.ports import SendResult
 from rss_hub.storage.llm_usage import LlmUsageRepository
@@ -24,7 +25,7 @@ from tests.keywords.store import create_category, topic_matches
 bind(
     globals(),
     "05_delivery.feature",
-    [f"DLV-{n:02d}" for n in (*range(1, 18), 19, 20, 21, 22, 23, 24)],
+    [f"DLV-{n:02d}" for n in (*range(1, 18), 19, 20, 21, 22, 23, 24, 25)],
 )
 
 SEOUL = ZoneInfo("Asia/Seoul")
@@ -424,6 +425,40 @@ def _no_repeat_alert(env):
     env.add_ready_article()
     env.service.run()
     assert len(env.notifier.sent) == 1
+
+
+@given('웹훅 "dev"가 거부해서 더 보낼 곳이 없는 "ready" 글이 30개 있다')
+def _thirty_refused(env, ctx):
+    dead_feed = env.add_feed("Dead", webhook="dev")
+    target = Target(env.webhooks["dev"], PRIMARY)
+    ctx.extra["refused"] = []
+    for minute in range(30):
+        article_id = env.add_ready_article(
+            feed_id=dead_feed, published=datetime(2026, 10, 16, 1, minute, tzinfo=UTC)
+        )
+        (delivery,) = env.deliveries.ensure(article_id, [target])
+        env.deliveries.mark_permanent(delivery.id, "HTTP 404")
+        ctx.extra["refused"].append(article_id)
+
+
+@given("그보다 늦게 발행된 정상 글이 3개 있다")
+def _three_later(env, ctx):
+    ctx.extra["normal"] = [
+        env.add_ready_article(published=datetime(2026, 10, 16, 2, minute, tzinfo=UTC))
+        for minute in range(3)
+    ]
+
+
+@then("정상 글 3개가 모두 발송된다")
+def _three_sent(env, ctx):
+    assert [env.article(a).status for a in ctx.extra["normal"]] == ["delivered"] * 3
+    assert len(env.sender.to("rss")) == 3
+
+
+@then('거부된 글은 "ready"로 남고 "dev"로 다시 보내지 않는다')
+def _refused_stay(env, ctx):
+    assert {env.article(a).status for a in ctx.extra["refused"]} == {"ready"}
+    assert env.sender.to("dev") == []
 
 
 @given("기본 웹훅이 등록되어 있지 않다")

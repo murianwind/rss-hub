@@ -60,3 +60,14 @@ def test_anything_else_is_refused_with_a_fixed_message(raw):
 def test_deeply_nested_json_is_refused_instead_of_crashing():
     with pytest.raises(BackupError):
         parse(b"[" * 100_000)
+
+
+def test_a_file_from_before_topic_dismissed_was_backed_up_is_accepted():
+    tables = {name: [] for name in TABLE_ORDER if name != "topic_dismissed"}
+    assert "topic_dismissed" not in parse(document(tables=tables))["tables"]
+
+
+def test_a_missing_required_table_is_still_refused():
+    tables = {name: [] for name in TABLE_ORDER if name != "feeds"}
+    with pytest.raises(BackupError):
+        parse(document(tables=tables))

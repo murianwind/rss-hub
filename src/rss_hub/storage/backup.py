@@ -46,8 +46,11 @@ class BackupRepository:
     def export_chunks(
         self, *, setting_keys: Collection[str], role_keys: Mapping[str, str], app_version: str
     ) -> Iterator[str]:
-        """JSON 문서를 조각으로 낸다(큰 글 표도 한 번에 메모리에 올리지 않는다)."""
-        with self._db.connect() as conn:
+        """JSON 문서를 조각으로 낸다(큰 글 표도 한 번에 메모리에 올리지 않는다).
+
+        스트리밍 응답은 다음 조각을 매번 스레드 풀에서 가져오므로 조각마다 스레드가 바뀔 수 있다.
+        """
+        with self._db.connect(any_thread=True) as conn:
             conn.execute("BEGIN")  # 표마다 읽는 시점이 달라지지 않게 한 시점의 내용으로 읽는다
             webhooks = [
                 {"id": r["id"], "name": r["name"]}
@@ -120,7 +123,7 @@ class BackupRepository:
                 for prefix in FEED_ALERT_PREFIXES:
                     conn.execute("DELETE FROM alert_log WHERE kind GLOB ?", (f"{prefix}*",))
                 for table in TABLE_ORDER:
-                    self._insert(conn, table, tables[table], webhook)
+                    self._insert(conn, table, tables.get(table, []), webhook)
                 for role in ROLES:
                     name = document["roles"].get(role)
                     if name is None:

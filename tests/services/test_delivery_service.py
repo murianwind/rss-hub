@@ -242,6 +242,38 @@ def test_at_most_twenty_five_articles_are_sent_per_run(env):
     assert len(env.sender.calls) == 30
 
 
+def test_articles_without_a_destination_left_do_not_use_up_the_batch_of_twenty_five(env):
+    dead_feed = env.add_feed("Dead", webhook="dev")
+    for minute in range(26):
+        env.add_ready_article(
+            feed_id=dead_feed, published=datetime(2026, 10, 16, 1, minute, tzinfo=UTC)
+        )
+    env.sender.will(webhook_url("dev"), *[http(404)] * 26)
+    env.service.run()  # 25개가 영구 실패가 된다
+    env.service.run()  # 남은 1개도 영구 실패가 된다
+    assert len(env.sender.to("dev")) == 26
+    for _ in range(30):
+        env.add_ready_article(published=datetime(2026, 10, 16, 2, 0, tzinfo=UTC))
+    report = env.service.run()
+    assert len(env.sender.to("rss")) == 25 and report.delivered == 25
+    assert len(env.sender.to("dev")) == 26  # 거부된 글은 다시 보내지 않는다
+    env.service.run()
+    assert len(env.sender.to("rss")) == 30
+
+
+def test_progress_counts_only_articles_with_a_destination_left(env):
+    steps = []
+    env.service._progress = lambda done, total: steps.append((done, total))
+    dead_feed = env.add_feed("Dead", webhook="dev")
+    env.add_ready_article(feed_id=dead_feed, published=datetime(2026, 10, 16, 1, tzinfo=UTC))
+    env.sender.will(webhook_url("dev"), http(404))
+    env.service.run()
+    env.add_ready_article(published=datetime(2026, 10, 16, 2, tzinfo=UTC))
+    steps.clear()
+    env.service.run()
+    assert steps == [(0, 2), (0, 2), (2, 2)]
+
+
 # ---------- 목적지마다 따로 기록 ----------
 
 
