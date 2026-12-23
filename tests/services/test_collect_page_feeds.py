@@ -1,5 +1,7 @@
 """웹페이지 구독 피드의 수집: 일반 피드와 같은 기준선, 오늘 글, 알림 규칙을 따른다."""
 
+from datetime import UTC, datetime
+
 import pytest
 
 from rss_hub.services.collect import MAX_ENRICH_PER_RUN, CollectService
@@ -8,7 +10,7 @@ from rss_hub.storage.feeds import KIND_PAGE, STATUS_ACTIVE, STATUS_BASELINE
 from tests.fakes.collect_env import CollectEnv
 from tests.fakes.discovery_fetcher import FakeDiscoveryFetcher
 from tests.fakes.entries import today
-from tests.fakes.page_html import BASE, article_html, listing, sample_items
+from tests.fakes.page_html import BASE, article_html, dated_article_html, listing, sample_items
 
 LIST_URL = f"{BASE}/news"
 
@@ -88,6 +90,23 @@ def test_only_the_first_ten_undated_posts_are_checked_and_the_rest_wait_for_the_
     report = env.collect(feed)  # 다음 수집에서 글 페이지를 확인해 저장한다
     assert report.added == 2 and len(env.collected()) == 12
     assert all(a.content_html for a in env.collected())
+
+
+def test_a_post_put_off_past_midnight_is_judged_by_its_real_date_and_not_announced(env):
+    # 미룬 글은 다음 수집에서 글 페이지의 발행일로 판단한다. 그사이 날짜가 바뀌면 어제 글이라
+    # 알림 대상이 아니다(오늘 글만 알리는 규칙). 미룬 날짜를 따로 기억하지는 않는다
+    env.clock.set(datetime(2026, 10, 16, 14, 50, tzinfo=UTC))  # 한국 시각 23:50
+    feed = env.add_page_feed(status=STATUS_ACTIVE)
+    show(env, 12)
+    meta = '<meta property="article:published_time" content="2026-10-16T09:00:00+09:00">'
+    for n in range(1, 13):
+        env.pages.page(f"{BASE}/news/post-{n}", dated_article_html(n, head=meta))
+    assert env.collect(feed).added == MAX_ENRICH_PER_RUN
+    env.clock.advance(minutes=20)  # 한국 시각 다음 날 00:10
+    assert env.collect(feed).added == 0
+    waiting = [f"{BASE}/news/post-{n}" for n in (11, 12)]
+    assert all(env.articles.is_seen(guid) for guid in waiting)
+    assert len(env.collected()) == MAX_ENRICH_PER_RUN
 
 
 def test_dated_posts_beyond_the_limit_are_still_stored_with_the_title_only(env):

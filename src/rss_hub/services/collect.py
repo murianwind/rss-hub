@@ -282,7 +282,9 @@ class CollectService:
             )
             if needs_page and enriched >= MAX_ENRICH_PER_RUN and kind == PUBLISHED_UNKNOWN:
                 # 발행일을 모르는 글은 글 페이지를 확인할 수 있는 다음 수집으로 미룬다.
-                # 저장하지도 본 글로 기록하지도 않아야 오래된 글이 오늘 글로 알림 가지 않는다
+                # 저장하지도 본 글로 기록하지도 않아야 오래된 글이 오늘 글로 알림 가지 않는다.
+                # 다음 수집이 자정을 넘기면 그 글은 어제 글로 판단되어 알림이 가지 않는다
+                # (미룬 날짜는 따로 기억하지 않는다. 오늘 글만 알리는 규칙을 그대로 따른다)
                 continue
             if needs_page and pages is not None and enriched < MAX_ENRICH_PER_RUN:
                 details = pages.read_article_details(fields.link, local.tzinfo or UTC)
