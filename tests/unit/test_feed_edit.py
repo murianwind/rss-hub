@@ -4,25 +4,20 @@ from rss_hub.domain.feed_edit import FeedEditError, validate_feed_edit
 
 
 def error_of(**values):
-    fields = {"name": "블로그", "emoji": "📢", "priority": "normal", "max_entries": ""} | values
+    fields = {"name": "블로그", "emoji": "📢", "max_entries": ""} | values
     with pytest.raises(FeedEditError) as info:
         validate_feed_edit(**fields)
     return info.value.message
 
 
 def edit(**values):
-    fields = {"name": "블로그", "emoji": "📢", "priority": "normal", "max_entries": ""} | values
+    fields = {"name": "블로그", "emoji": "📢", "max_entries": ""} | values
     return validate_feed_edit(**fields)
 
 
 def test_valid_values_are_trimmed_and_a_blank_max_means_the_default():
-    result = edit(name="  스프링 블로그  ", emoji=" 🧪 ", priority="every_slot", max_entries="")
-    assert (result.name, result.emoji, result.poll_priority, result.max_entries) == (
-        "스프링 블로그",
-        "🧪",
-        "every_slot",
-        None,
-    )
+    result = edit(name="  스프링 블로그  ", emoji=" 🧪 ", max_entries="")
+    assert (result.name, result.emoji, result.max_entries) == ("스프링 블로그", "🧪", None)
 
 
 @pytest.mark.parametrize("text", ["1", "50", "500", " 120 "])
@@ -59,6 +54,6 @@ def test_the_emoji_is_required_and_short(emoji, message):
     assert error_of(emoji=emoji) == message
 
 
-@pytest.mark.parametrize("priority", ["", "high", "EVERY_SLOT", "every-slot"])
-def test_only_the_two_known_priorities_are_accepted(priority):
-    assert error_of(priority=priority) == "점검 우선순위는 보통 또는 매 슬롯"
+def test_the_check_priority_is_not_an_editable_value():
+    """점검 빈도는 활동량에 따라 자동으로 정한다(우선순위는 편집 항목이 아니다)."""
+    assert not hasattr(edit(), "poll_priority")

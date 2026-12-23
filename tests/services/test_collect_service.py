@@ -237,7 +237,8 @@ def test_run_slot_uses_the_local_minute_of_the_service_timezone(env):
 
 
 def test_every_slot_feed_is_checked_in_every_slot(env):
-    _, url = env.add_feed(99, poll_priority=PRIORITY_EVERY_SLOT)
+    feed_id, url = env.add_feed(99)
+    set_poll_priority(env.feeds, feed_id, PRIORITY_EVERY_SLOT)
     env.fetcher.serve(url, [])
     feeds_in_slot(env, 20)
     for minute in range(0, 60, 5):

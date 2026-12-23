@@ -311,7 +311,6 @@ def build_feed_router(
             values = validate_feed_edit(
                 str(form.get("name", "")),
                 str(form.get("emoji", "")),
-                feed.poll_priority,
                 str(form.get("max_entries", "")),
             )
             url = validate_feed_url(str(form.get("url", "")))

@@ -7,7 +7,7 @@ from datetime import datetime
 from rss_hub.domain.activity import FeedMeasurement
 from rss_hub.domain.feed_edit import FeedEdit
 from rss_hub.domain.feed_url import feed_url_key
-from rss_hub.domain.schedule import PRIORITY_NORMAL, Activity
+from rss_hub.domain.schedule import Activity
 from rss_hub.services.clock import Clock
 from rss_hub.storage.database import Database
 from rss_hub.storage.timestamps import from_iso, to_iso
@@ -100,7 +100,6 @@ class FeedRepository:
         *,
         html_url: str = "",
         emoji: str = DEFAULT_EMOJI,
-        poll_priority: str = PRIORITY_NORMAL,
         max_entries: int | None = None,
         category_id: int | None = None,
         webhook_id: int | None = None,
@@ -120,8 +119,8 @@ class FeedRepository:
             with self._db.connect() as conn:
                 cursor = conn.execute(
                     "INSERT INTO feeds(url, url_key, name, html_url, category_id, webhook_id, "
-                    "emoji, poll_priority, max_entries, status, created_at, kind) "
-                    "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "emoji, max_entries, status, created_at, kind) "
+                    "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         url,
                         feed_url_key(url),
@@ -130,7 +129,6 @@ class FeedRepository:
                         category_id,
                         webhook_id,
                         emoji,
-                        poll_priority,
                         max_entries,
                         status,
                         to_iso(self._clock.now()),
@@ -287,12 +285,11 @@ class FeedRepository:
             return cursor.rowcount > 0
 
     def update_feed(self, feed_id: int, edit: FeedEdit) -> bool:
-        """이름, 머리말 이모지, 점검 우선순위, 최대 검사 항목 수를 고친다. 피드가 없으면 False."""
+        """이름, 머리말 이모지, 최대 검사 항목 수를 고친다. 피드가 없으면 False."""
         with self._db.connect() as conn:
             cursor = conn.execute(
-                "UPDATE feeds SET name = ?, emoji = ?, poll_priority = ?, max_entries = ? "
-                "WHERE id = ?",
-                (edit.name, edit.emoji, edit.poll_priority, edit.max_entries, feed_id),
+                "UPDATE feeds SET name = ?, emoji = ?, max_entries = ? WHERE id = ?",
+                (edit.name, edit.emoji, edit.max_entries, feed_id),
             )
             return cursor.rowcount > 0
 
