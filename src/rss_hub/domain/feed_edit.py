@@ -1,8 +1,9 @@
-"""피드 편집 입력 규칙: 이름, 머리말 이모지, 점검 우선순위, 최대 검사 항목 수."""
+"""피드 편집 입력 규칙: 이름, 머리말 이모지, 최대 검사 항목 수.
+
+점검 빈도(우선순위)는 활동량에 따라 자동으로 정하므로 사용자가 고치는 항목이 아니다.
+"""
 
 from dataclasses import dataclass
-
-from rss_hub.domain.schedule import PRIORITY_EVERY_SLOT, PRIORITY_NORMAL
 
 MAX_NAME_LENGTH = 200
 MAX_EMOJI_LENGTH = 8
@@ -21,11 +22,10 @@ class FeedEditError(Exception):
 class FeedEdit:
     name: str
     emoji: str
-    poll_priority: str
     max_entries: int | None  # None이면 설정의 기본값을 쓴다
 
 
-def validate_feed_edit(name: str, emoji: str, priority: str, max_entries: str) -> FeedEdit:
+def validate_feed_edit(name: str, emoji: str, max_entries: str) -> FeedEdit:
     name, emoji, max_text = name.strip(), emoji.strip(), max_entries.strip()
     if not name:
         raise FeedEditError("이름이 필요함")
@@ -35,8 +35,6 @@ def validate_feed_edit(name: str, emoji: str, priority: str, max_entries: str) -
         raise FeedEditError("머리말 이모지가 필요함")
     if len(emoji) > MAX_EMOJI_LENGTH:
         raise FeedEditError(f"머리말 이모지는 {MAX_EMOJI_LENGTH}자까지")
-    if priority not in (PRIORITY_NORMAL, PRIORITY_EVERY_SLOT):
-        raise FeedEditError("점검 우선순위는 보통 또는 매 슬롯")
     limit: int | None = None
     if max_text:
         if (
@@ -45,4 +43,4 @@ def validate_feed_edit(name: str, emoji: str, priority: str, max_entries: str) -
         ):
             raise FeedEditError(f"최대 검사 항목 수는 1~{MAX_ENTRIES_LIMIT} 사이의 숫자")
         limit = int(max_text)
-    return FeedEdit(name=name, emoji=emoji, poll_priority=priority, max_entries=limit)
+    return FeedEdit(name=name, emoji=emoji, max_entries=limit)

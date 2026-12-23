@@ -231,14 +231,14 @@ def test_a_suggested_preset_is_applied_by_default(env):
     assert stored.preview.items[0].preset == "gizmodo"
     env.service.confirm(stored.token)
     feed = next(f for f in env.feeds.list_all() if "gizmodo" in f.url)
-    assert (feed.poll_priority, feed.max_entries, feed.emoji) == ("every_slot", 120, "🧪")
+    assert (feed.poll_priority, feed.max_entries, feed.emoji) == ("normal", 120, "🧪")
 
 
-def test_the_awesome_blogs_preset_only_changes_the_priority(env):
+def test_the_awesome_blogs_preset_sets_the_limit_and_leaves_the_schedule_automatic(env):
     data = feed_file(Blogs="https://awesome-blogs.petabytes.org/feed.xml")
     env.service.confirm(env.service.preview("feeds.opml", data).token)
     feed = next(f for f in env.feeds.list_all() if "awesome-blogs" in f.url)
-    assert (feed.poll_priority, feed.max_entries, feed.emoji) == ("every_slot", 50, "📢")
+    assert (feed.poll_priority, feed.max_entries, feed.emoji) == ("normal", 50, "📢")
 
 
 def test_removing_the_suggestion_registers_an_ordinary_feed(env):

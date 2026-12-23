@@ -110,39 +110,6 @@ def test_the_settings_panel_shows_the_current_values_and_the_default_for_max(wor
     assert "비워 두면 기본값 50" in html
 
 
-def test_a_valid_edit_is_saved_and_shown(world):
-    feed_id = add_feed(world)
-    response = world.client.post(
-        f"/feeds/{feed_id}/edit",
-        data={"name": "새 이름", "emoji": "🧪", "priority": "every_slot", "max_entries": "120"},
-    )
-    assert response.status_code == 303
-    html = world.client.get("/feeds").text
-    assert "새 이름" in html and "🧪" in html and "점검할 최대 항목 수 120" in html
-
-
-@pytest.mark.parametrize(
-    ("data", "message"),
-    [
-        ({"name": ""}, "이름이 필요함"),
-        ({"emoji": ""}, "머리말 이모지가 필요함"),
-        ({"priority": "high"}, "점검 우선순위는 보통 또는 매 슬롯"),
-        ({"max_entries": "0"}, "최대 검사 항목 수는 1~500 사이의 숫자"),
-    ],
-)
-def test_an_invalid_edit_is_refused_and_nothing_changes(world, data, message):
-    feed_id = add_feed(world)
-    form = {"name": "블로그", "emoji": "📢", "priority": "normal", "max_entries": ""} | data
-    response = world.client.post(f"/feeds/{feed_id}/edit", data=form)
-    assert response.status_code == 400 and message in response.text
-    assert world.feeds.get(feed_id).name == "블로그"
-
-
-def test_editing_an_unknown_feed_gives_404(world):
-    data = {"name": "x", "emoji": "📢", "priority": "normal", "max_entries": ""}
-    assert world.client.post("/feeds/999/edit", data=data).status_code == 404
-
-
 # ---------- 삭제 ----------
 
 
@@ -229,7 +196,7 @@ def test_the_export_is_not_cached(world):
 
 @pytest.mark.security
 @pytest.mark.parametrize(
-    "path", ["/feeds/discover", "/feeds/register", "/feeds/1/edit", "/feeds/1/delete"]
+    "path", ["/feeds/discover", "/feeds/register", "/feeds/1/settings", "/feeds/1/delete"]
 )
 def test_the_new_routes_reject_other_sites_and_accept_the_browsers_own_form(world, path):
     other = world.client.post(

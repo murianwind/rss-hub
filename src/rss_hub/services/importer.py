@@ -111,7 +111,6 @@ class ImportService:
                     item.name,
                     html_url=item.html_url,
                     emoji=preset.emoji if preset else DEFAULT_EMOJI,
-                    poll_priority=preset.poll_priority if preset else "normal",
                     max_entries=preset.max_entries if preset else None,
                     category_id=category_id,
                 )

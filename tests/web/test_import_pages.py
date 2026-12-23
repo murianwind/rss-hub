@@ -237,7 +237,7 @@ def test_the_preset_checkbox_is_applied(client, feeds):
     )
     client.post("/import/confirm", data={"token": token_of(preview), "preset_0": "yes"})
     feed = feeds.list_all()[0]
-    assert (feed.poll_priority, feed.max_entries, feed.emoji) == ("every_slot", 120, "🧪")
+    assert (feed.poll_priority, feed.max_entries, feed.emoji) == ("normal", 120, "🧪")
 
 
 def test_an_unchecked_preset_registers_an_ordinary_feed(client, feeds):

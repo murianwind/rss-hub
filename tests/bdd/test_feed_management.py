@@ -230,49 +230,44 @@ def _error_and_not_registered(world, message):
 
 EDIT = (
     r'피드 "(?P<feed>[^"]+)"를 이름 "(?P<name>[^"]*)", 이모지 "(?P<emoji>[^"]*)", '
-    r'우선순위 "(?P<priority>[^"]*)", 최대 "(?P<maximum>[^"]*)"으로 저장한다'
+    r'최대 "(?P<maximum>[^"]*)"으로 저장한다'
 )
 
 
+def save_settings(world, feed, **values):
+    """피드 설정 패널을 저장한다(지금 값에 values를 덮어쓴다)."""
+    form = {"name": feed.name, "url": feed.url, "emoji": feed.emoji, "max_entries": ""}
+    return world.client.post(f"/feeds/{feed.id}/settings", data=form | values)
+
+
 @when(parsers.re(EDIT))
-def _edit(world, feed, name, emoji, priority, maximum):
+def _edit(world, feed, name, emoji, maximum):
     target = feed_named(world, feed)
     world.before = target
-    world.response = world.client.post(
-        f"/feeds/{target.id}/edit",
-        data={
-            "name": TOKENS.get(name, name),
-            "emoji": TOKENS.get(emoji, emoji),
-            "priority": priority,
-            "max_entries": maximum,
-        },
+    world.response = save_settings(
+        world,
+        target,
+        name=TOKENS.get(name, name),
+        emoji=TOKENS.get(emoji, emoji),
+        max_entries=maximum,
     )
 
 
 EDITED_VALUES = (
-    r'피드 "(?P<name>[^"]+)"의 값은 이모지 "(?P<emoji>[^"]+)", '
-    r'우선순위 "(?P<priority>[^"]+)", 최대 (?P<maximum>\d+)이다'
+    r'피드 "(?P<name>[^"]+)"의 값은 이모지 "(?P<emoji>[^"]+)", 최대 (?P<maximum>\d+)이다'
 )
 
 
 @then(parsers.re(EDITED_VALUES))
-def _edited_values(world, name, emoji, priority, maximum):
+def _edited_values(world, name, emoji, maximum):
     feed = feed_named(world, name)
-    assert (feed.emoji, feed.poll_priority, feed.max_entries) == (emoji, priority, int(maximum))
+    assert (feed.emoji, feed.max_entries) == (emoji, int(maximum))
 
 
 @when(parsers.re(r'피드 "(?P<name>[^"]+)"의 최대 검사 항목 수를 비워서 저장한다'))
 def _clear_max(world, name):
     feed = feed_named(world, name)
-    world.client.post(
-        f"/feeds/{feed.id}/edit",
-        data={
-            "name": feed.name,
-            "emoji": feed.emoji,
-            "priority": feed.poll_priority,
-            "max_entries": "",
-        },
-    )
+    save_settings(world, feed, max_entries="")
 
 
 @then(parsers.re(r'피드 "(?P<name>[^"]+)"의 최대 검사 항목 수는 기본값을 쓴다'))

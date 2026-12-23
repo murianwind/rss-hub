@@ -144,12 +144,13 @@ Feature: 구독 피드 가져오기 (OPML 업로드)
   @IMP-16
   Scenario Outline: Gizmodo, awesome-blogs 피드는 전용 설정을 제안한다
     # 배경(이전 스크립트의 동작): Gizmodo는 별도 수집기와 보고기, awesome-blogs는 코드 안 하드코딩 주소로 처리했다.
-    # 이제는 숨은 규칙이 아니라, 미리보기에서 보여 주고 사용자가 고르는 "프리셋"이다
+    # 이제는 숨은 규칙이 아니라, 미리보기에서 보여 주고 사용자가 고르는 "프리셋"이다.
+    # 점검 빈도는 화면에서 없앤 설정이라 프리셋도 바꾸지 않는다(활동량에 따라 자동으로 정한다)
     Given 피드의 <where>에 "<marker>"가 들어 있다
     When 파일을 올린다
     Then 이 피드에 프리셋 "<preset>"이 제안된다
     When 프리셋을 그대로 두고 확정한다
-    Then 이 피드의 폴링 우선순위는 "every_slot"이다
+    Then 이 피드의 폴링 우선순위는 "normal"이다
     And 이 피드의 최대 검사 항목 수는 <max_entries>이다
     And 이 피드의 머리말 이모지는 "<emoji>"이다
 
@@ -158,7 +159,7 @@ Feature: 구독 피드 가져오기 (OPML 업로드)
       | 이름        | gizmodo       | Gizmodo      | 120         | 🧪    |
       | 피드 주소   | gizmodo.com   | Gizmodo      | 120         | 🧪    |
       | 사이트 주소 | gizmodo       | Gizmodo      | 120         | 🧪    |
-      | 피드 주소   | awesome-blogs | 매 슬롯 점검 | 50          | 📢    |
+      | 피드 주소   | awesome-blogs | awesome-blogs | 50         | 📢    |
 
   @IMP-17
   Scenario: 프리셋 제안을 해제하면 일반 피드로 등록한다

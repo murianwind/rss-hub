@@ -107,3 +107,22 @@ def test_the_migration_returns_every_slot_feeds_to_the_automatic_schedule(tmp_pa
         assert [r[0] for r in conn.execute("SELECT poll_priority FROM feeds ORDER BY id")] == [
             "normal"
         ] * 3
+
+
+def test_the_migration_also_returns_feeds_saved_by_the_old_import_presets(tmp_path):
+    with raw_connection(tmp_path / "old.db") as conn:
+        for script in MIGRATIONS[:21]:  # 21번까지 적용한 예전 DB(일부 단계는 함수다)
+            if callable(script):
+                script(conn)
+            else:
+                conn.executescript(script)
+        for n, priority in enumerate(("normal", "every_slot"), start=1):
+            conn.execute(
+                "INSERT INTO feeds(url, url_key, name, emoji, poll_priority, status, created_at) "
+                "VALUES(?, ?, 'n', 'x', ?, 'active', '2026-01-01')",
+                (f"u{n}", f"k{n}", priority),
+            )
+        conn.executescript(MIGRATIONS[21])
+        assert [r[0] for r in conn.execute("SELECT poll_priority FROM feeds ORDER BY id")] == [
+            "normal"
+        ] * 2

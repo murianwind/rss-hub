@@ -269,6 +269,7 @@ def test_the_category_name_and_webhook_are_saved_together(world):
     [
         ({"name": ""}, "이름"),
         ({"name": "뉴스"}, "같은 이름"),
+        ({"name": "가" * 41}, "40자"),
         ({"name": "정상", "webhook_id": "999"}, "웹훅"),
     ],
 )
@@ -276,6 +277,11 @@ def test_bad_category_settings_are_refused_and_change_nothing(world, data, messa
     response = post(world, f"/categories/{world.tech}/settings", **data)
     assert response.status_code == 400 and message in response.text
     assert next(c for c in world.feeds.list_categories() if c.id == world.tech).name == "기술"
+
+
+def test_a_renamed_category_shows_its_new_name_in_the_sidebar(world):
+    response = post(world, f"/categories/{world.tech}/settings", name="새 이름")
+    assert response.status_code == 303 and "새 이름" in world.get("/reader").text
 
 
 def test_a_missing_category_gives_404(world):

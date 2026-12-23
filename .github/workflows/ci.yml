@@ -19,7 +19,7 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: "3.15"   # 배포 이미지(Dockerfile)와 같은 버전. tests/unit/test_packaging.py가 확인한다
           cache: pip
           cache-dependency-path: pyproject.toml
 

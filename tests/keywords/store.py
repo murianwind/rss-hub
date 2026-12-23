@@ -10,8 +10,6 @@ from contextlib import contextmanager
 from datetime import date, datetime
 from typing import NamedTuple
 
-from rss_hub.domain.feed_edit import FeedEdit
-
 
 def create_category(feeds, name, webhook_id=None):
     """카테고리를 만들고(웹훅을 주면 지정하고) id를 돌려준다."""
@@ -22,9 +20,9 @@ def create_category(feeds, name, webhook_id=None):
 
 
 def set_poll_priority(feeds, feed_id, priority):
-    """다른 설정은 그대로 두고 점검 우선순위만 바꾼다."""
-    feed = feeds.get(feed_id)
-    feeds.update_feed(feed_id, FeedEdit(feed.name, feed.emoji, priority, feed.max_entries))
+    """점검 우선순위만 DB에서 바꾼다. 화면과 저장소에는 바꾸는 경로가 없다(예전 데이터 흉내)."""
+    with feeds._db.connect() as conn:
+        conn.execute("UPDATE feeds SET poll_priority = ? WHERE id = ?", (priority, feed_id))
 
 
 class StoredStats(NamedTuple):

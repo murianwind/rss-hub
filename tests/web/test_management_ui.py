@@ -86,26 +86,12 @@ def test_moving_to_a_missing_category_or_feed_is_refused(world):
 # ---------- 카테고리 이름 변경과 삭제 ----------
 
 
-def test_a_category_can_be_renamed_and_the_sidebar_shows_the_new_name(world):
-    response = post(world, f"/categories/{world.tech}/rename", name="새 이름")
-    assert response.status_code == 303 and "새 이름" in world.get("/reader").text
-
-
-@pytest.mark.parametrize(
-    ("name", "message"), [("", "이름"), ("뉴스", "같은 이름"), ("가" * 41, "40자")]
-)
-def test_a_bad_category_name_is_refused(world, name, message):
-    response = post(world, f"/categories/{world.tech}/rename", name=name)
-    assert response.status_code == 400 and message in response.text
-
-
 def test_deleting_a_category_needs_the_confirmation_and_keeps_its_feeds(world):
     assert post(world, f"/categories/{world.news}/delete").status_code == 400
     assert any(c.id == world.news for c in world.feeds.list_categories())
     response = post(world, f"/categories/{world.news}/delete", confirm="yes")
     assert response.status_code == 303 and world.feeds.get(world.f_news).category_id is None
     assert post(world, f"/categories/{world.news}/delete", confirm="yes").status_code == 404
-    assert post(world, "/categories/999/rename", name="x").status_code == 404
 
 
 # ---------- 돌아갈 곳 ----------
@@ -161,15 +147,15 @@ def test_done_redirects_with_a_toast_or_to_the_default():
 
 
 def test_saving_from_the_reading_screen_returns_there_with_a_toast(world):
-    response = post(world, f"/categories/{world.tech}/rename", name="새 이름", next="/reader")
+    response = post(world, f"/categories/{world.tech}/settings", name="새 이름", next="/reader")
     assert response.headers["location"] == "/reader?toast=saved"
     assert "저장했습니다." in world.get(response.headers["location"]).text
     response = post(
         world,
-        f"/feeds/{world.f_free}/edit",
+        f"/feeds/{world.f_free}/settings",
         name="바뀐 이름",
+        url=world.feeds.get(world.f_free).url,
         emoji="📰",
-        priority="normal",
         max_entries="5",
         next="/reader",
     )
@@ -179,7 +165,7 @@ def test_saving_from_the_reading_screen_returns_there_with_a_toast(world):
 
 def test_without_a_return_address_the_old_pages_still_redirect_as_before(world):
     assert (
-        post(world, f"/categories/{world.tech}/rename", name="다른 이름").headers["location"]
+        post(world, f"/categories/{world.tech}/settings", name="다른 이름").headers["location"]
         == "/categories?saved=1"
     )
     assert post(world, "/categories/add", name="신규").headers["location"] == "/categories?saved=1"
@@ -210,7 +196,7 @@ def test_an_unknown_display_choice_is_refused(world, values):
 
 @pytest.mark.security
 @pytest.mark.parametrize(
-    "path", ["/ui/reorder", "/ui/move-feed", "/categories/1/rename", "/categories/1/delete"]
+    "path", ["/ui/reorder", "/ui/move-feed", "/categories/1/settings", "/categories/1/delete"]
 )
 def test_other_sites_cannot_use_these_endpoints(world, path):
     response = world.client.post(

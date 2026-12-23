@@ -18,6 +18,7 @@ from tests.fakes.delivery_env import FakeWebhookSender, webhook_url
 from tests.fakes.entries import entry
 from tests.fakes.feed_fetcher import FakeFeedFetcher
 from tests.fakes.llm_client import FakeLlmClient, reply
+from tests.keywords.store import set_poll_priority
 
 KST = timezone(timedelta(hours=9))
 START = datetime(2026, 10, 16, 14, 0, 0, tzinfo=KST).astimezone(UTC)  # 14:00 KST
@@ -47,9 +48,8 @@ class RuntimeEnv:
         if configured:
             self.configure()
         # 기본은 "매 슬롯 점검" 피드: 보통 피드는 한 시간에 한 번(자기 슬롯)만 점검된다
-        self.feed_id = self.feeds.add(
-            FEED_URL, "예시 블로그", status=STATUS_ACTIVE, poll_priority=priority
-        )
+        self.feed_id = self.feeds.add(FEED_URL, "예시 블로그", status=STATUS_ACTIVE)
+        set_poll_priority(self.feeds, self.feed_id, priority)
 
     def new_runner(self):
         return build_runner(

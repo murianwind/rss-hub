@@ -56,16 +56,11 @@ def test_options_are_stored(feeds):
         "Gizmodo",
         html_url="https://gizmodo.com",
         emoji="🧪",
-        poll_priority=PRIORITY_EVERY_SLOT,
         max_entries=120,
     )
     feed = feeds.get(feed_id)
     assert feed is not None
-    assert (feed.emoji, feed.poll_priority, feed.max_entries) == (
-        "🧪",
-        PRIORITY_EVERY_SLOT,
-        120,
-    )
+    assert (feed.emoji, feed.poll_priority, feed.max_entries) == ("🧪", "normal", 120)
     assert feed.html_url == "https://gizmodo.com"
 
 
@@ -359,12 +354,12 @@ def test_a_feed_can_be_edited_and_the_rest_stays(feeds):
     from rss_hub.domain.feed_edit import FeedEdit
 
     feed_id = feeds.add(URL, "A", html_url="https://a.example.com")
-    assert feeds.update_feed(feed_id, FeedEdit("새 이름", "🧪", "every_slot", 120)) is True
+    assert feeds.update_feed(feed_id, FeedEdit("새 이름", "🧪", 120)) is True
     feed = feeds.get(feed_id)
     assert (feed.name, feed.emoji, feed.poll_priority, feed.max_entries) == (
         "새 이름",
         "🧪",
-        "every_slot",
+        "normal",
         120,
     )
     assert (feed.url, feed.html_url, feed.status) == (
@@ -372,14 +367,14 @@ def test_a_feed_can_be_edited_and_the_rest_stays(feeds):
         "https://a.example.com",
         "baseline_pending",
     )
-    assert feeds.update_feed(feed_id, FeedEdit("새 이름", "🧪", "normal", None)) is True
+    assert feeds.update_feed(feed_id, FeedEdit("새 이름", "🧪", None)) is True
     assert feeds.get(feed_id).max_entries is None
 
 
 def test_editing_an_unknown_feed_reports_it(feeds):
     from rss_hub.domain.feed_edit import FeedEdit
 
-    assert feeds.update_feed(999, FeedEdit("x", "📢", "normal", None)) is False
+    assert feeds.update_feed(999, FeedEdit("x", "📢", None)) is False
 
 
 def test_deleting_reports_whether_a_feed_was_removed(feeds):
