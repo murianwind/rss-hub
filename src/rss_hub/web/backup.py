@@ -7,6 +7,7 @@
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from starlette.datastructures import UploadFile
@@ -66,7 +67,7 @@ def build_backup_router(service: BackupService, templates: Jinja2Templates) -> A
         if len(data) > MAX_BACKUP_BYTES:
             return result_page(request, error=TOO_LARGE, status_code=413)
         try:
-            result = service.restore(data)
+            result = await run_in_threadpool(service.restore, data)
         except BackupError as error:
             return result_page(request, error=error.message, status_code=400)
         return result_page(request, result=result)

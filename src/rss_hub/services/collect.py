@@ -266,6 +266,7 @@ class CollectService:
     ) -> int:
         added = 0
         enriched = 0
+        pages = self._pages
         for entry, moment in examined:
             if moment is None or moment.date() != today:
                 continue
@@ -273,14 +274,18 @@ class CollectService:
             guid = select_guid(entry)  # type: ignore[arg-type]
             content = fields.content_html
             published, kind = moment, _kind_of(entry, moment)
-            if (
-                feed.kind == KIND_PAGE
+            needs_page = (
+                pages is not None
+                and feed.kind == KIND_PAGE
                 and (not content or kind == PUBLISHED_UNKNOWN)
-                and self._pages is not None
-                and enriched < MAX_ENRICH_PER_RUN
                 and not self._articles.is_seen(guid)
-            ):
-                details = self._pages.read_article_details(fields.link, local.tzinfo or UTC)
+            )
+            if needs_page and enriched >= MAX_ENRICH_PER_RUN and kind == PUBLISHED_UNKNOWN:
+                # 발행일을 모르는 글은 글 페이지를 확인할 수 있는 다음 수집으로 미룬다.
+                # 저장하지도 본 글로 기록하지도 않아야 오래된 글이 오늘 글로 알림 가지 않는다
+                continue
+            if needs_page and pages is not None and enriched < MAX_ENRICH_PER_RUN:
+                details = pages.read_article_details(fields.link, local.tzinfo or UTC)
                 enriched += 1
                 content = content or details.content  # 요약은 본문이 있어야 잘 나온다
                 if kind == PUBLISHED_UNKNOWN and details.published is not None:

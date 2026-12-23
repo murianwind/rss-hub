@@ -75,17 +75,30 @@ def test_posts_already_seen_are_not_stored_again_nor_fetched_again(env):
     assert env.collected() == [] and len(env.pages.page_calls) == first + 2  # 목록 두 번만
 
 
-def test_only_the_first_ten_new_posts_get_their_body_fetched_but_all_are_stored(env):
+def test_only_the_first_ten_undated_posts_are_checked_and_the_rest_wait_for_the_next_run(env):
     feed = env.add_page_feed(status=STATUS_ACTIVE)
     show(env, 12)
     for n in range(1, 13):
         env.pages.page(f"{BASE}/news/post-{n}", article_html(n))
     report = env.collect(feed)
+    assert report.added == MAX_ENRICH_PER_RUN
+    assert all(a.content_html for a in env.collected())
+    waiting = [f"{BASE}/news/post-{n}" for n in (11, 12)]
+    assert not any(env.articles.is_seen(guid) for guid in waiting)
+    report = env.collect(feed)  # 다음 수집에서 글 페이지를 확인해 저장한다
+    assert report.added == 2 and len(env.collected()) == 12
+    assert all(a.content_html for a in env.collected())
+
+
+def test_dated_posts_beyond_the_limit_are_still_stored_with_the_title_only(env):
+    feed = env.add_page_feed(status=STATUS_ACTIVE)
+    show(env, 12, dated=True)
+    for n in range(1, 13):
+        env.pages.page(f"{BASE}/news/post-{n}", article_html(n))
+    report = env.collect(feed)
     bodies = [a.content_html for a in env.collected()]
-    assert report.added == 12 and len(bodies) == 12
-    assert (
-        sum(1 for b in bodies if b) == MAX_ENRICH_PER_RUN and sum(1 for b in bodies if not b) == 2
-    )
+    assert report.added == 12
+    assert sum(1 for b in bodies if b) == MAX_ENRICH_PER_RUN
 
 
 def test_a_post_page_that_cannot_be_read_is_stored_with_the_title_only(env):

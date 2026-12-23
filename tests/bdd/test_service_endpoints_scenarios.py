@@ -1,5 +1,6 @@
 """08_service_endpoints.feature: /healthz, /status, /a/{id}, 종료 신호."""
 
+import asyncio
 import threading
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -8,13 +9,22 @@ import pytest
 from pytest_bdd import given, parsers, then, when
 
 from rss_hub.jobs.runner import start_thread
+from rss_hub.services.backup import BackupService
+from rss_hub.services.feed_registration import FeedRegistrationService
+from rss_hub.services.model_scan import ModelScanService
+from rss_hub.services.topic_probe import TopicProbe
 from rss_hub.storage.articles import NewArticle
 from rss_hub.storage.llm_usage import LlmUsageRepository
 from tests.bdd.binding import bind
 from tests.fakes.runtime_env import FEED_URL, RuntimeEnv
 from tests.fakes.service_env import KEY, WEBHOOK, Env
+from tests.keywords.browser import BROWSER
 
-bind(globals(), "08_service_endpoints.feature", [f"SVC-0{n}" for n in range(1, 8)] + ["SVC-10"])
+bind(
+    globals(),
+    "08_service_endpoints.feature",
+    [f"SVC-0{n}" for n in range(1, 8)] + ["SVC-10", "SVC-11"],
+)
 
 
 @pytest.fixture
@@ -177,3 +187,78 @@ def _first_delivered(ctx):
 @then('아직 보내지 않은 글은 "ready"로 남는다')
 def _second_still_ready(ctx):
     assert ctx.runtime.articles.get(ctx.ids[2]).status == "ready"
+
+
+# ---------- 오래 걸리는 처리 (SVC-11) ----------
+
+
+def _on_event_loop() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+def _watch(monkeypatch, owner, name, ctx):
+    """owner.name을 부를 때 이벤트 루프 위에서 불렸는지 기록하고 원래 동작을 한다."""
+    original = getattr(owner, name)
+
+    def watched(*args, **kwargs):
+        ctx.on_loop.append(_on_event_loop())
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, watched)
+
+
+ACTIONS = {
+    "피드 찾기": (FeedRegistrationService, "discover"),
+    "피드 등록": (FeedRegistrationService, "register"),
+    "모델 스캔": (ModelScanService, "scan"),
+    "주제 시험": (TopicProbe, "run"),
+    "백업 복원": (BackupService, "restore"),
+}
+
+
+@when(parsers.parse("화면에서 {action}를 한다"))
+def _do_action(world, ctx, monkeypatch, action):
+    ctx.on_loop = []
+    client, parts = world.client, world.parts
+    if action in ACTIONS:
+        _watch(monkeypatch, *ACTIONS[action], ctx)
+    elif action == "키 확인":
+        _watch(monkeypatch, parts.llm, "check_key", ctx)
+    else:
+        _watch(monkeypatch, parts.sender, "send", ctx)
+    requests = {
+        "피드 찾기": lambda: client.post(
+            "/feeds/discover", data={"url": "https://x.example.com"}, headers=BROWSER
+        ),
+        "피드 등록": lambda: client.post(
+            "/feeds/register", data={"url": "https://x.example.com/rss"}, headers=BROWSER
+        ),
+        "키 확인": lambda: client.post(
+            "/settings/openrouter-key", data={"openrouter_key": KEY}, headers=BROWSER
+        ),
+        "모델 스캔": lambda: client.post("/models/scan", headers=BROWSER),
+        "주제 시험": lambda: client.post(
+            "/topics/probe", data={"title": "넷플릭스 신작", "body": ""}, headers=BROWSER
+        ),
+        "웹훅 시험": lambda: client.post(
+            f"/settings/webhooks/{parts.settings.add_webhook('시험', WEBHOOK)}/test",
+            headers=BROWSER,
+        ),
+        "백업 복원": lambda: client.post(
+            "/backup/restore",
+            files={"file": ("backup.json", client.get("/backup/export").content)},
+            data={"confirm": "yes"},
+            headers=BROWSER,
+        ),
+    }
+    ctx.response = requests[action]()
+
+
+@then("그 처리는 요청을 받는 흐름 밖에서 실행된다")
+def _off_loop(ctx):
+    assert ctx.response.status_code != 500  # 처리 결과(실패 포함)는 화면으로 돌려준다
+    assert ctx.on_loop == [False]

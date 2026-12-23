@@ -1,6 +1,7 @@
 """주제 알림 화면: 주제 목록, 추가, 수정, 삭제."""
 
 from fastapi import APIRouter, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
@@ -57,7 +58,8 @@ def build_topic_router(
     async def probe_topics(request: Request) -> Response:
         form = await request.form()
         title, body = str(form.get("title", "")), str(form.get("body", ""))
-        return page(request, probe_result=probe.run(title, body), probe_input=(title, body))
+        result = await run_in_threadpool(probe.run, title, body)
+        return page(request, probe_result=result, probe_input=(title, body))
 
     @router.post("/topics/add", response_class=HTMLResponse)
     async def add_topic(request: Request) -> Response:

@@ -707,8 +707,12 @@ def find_page_redirect(html: str, base_url: str) -> str | None:
     raw = found.group("url") if found else _main_frame_source(html)
     if raw is None:
         return None
-    target = urljoin(base_url, raw.replace("\\/", "/").strip())
-    return target if urlsplit(target).scheme in ("http", "https") else None
+    try:
+        target = urljoin(base_url, raw.replace("\\/", "/").strip())
+        scheme = urlsplit(target).scheme
+    except ValueError:  # "http://["처럼 깨진 주소
+        return None
+    return target if scheme in ("http", "https") else None
 
 
 def page_title(html: str) -> str:
