@@ -1033,3 +1033,35 @@ def test_only_caption_boxes_pass_their_class_on_from_the_full_text():
     )
     assert text and 'class="wp-caption alignright"' in text
     assert "<div>다른 상자의 문장입니다.</div>" in text
+
+
+def test_a_short_lead_block_ending_in_an_invisible_character_is_still_text():
+    lead = "<div><p>3. 아버지가 돌아가셔서 조문을 온 아들이었음.\u200b</p><p>\u200b</p></div>"
+    html = page(f"<article>{lead}<p>{'본문을 이루는 긴 문장입니다. ' * 30}</p></article>")
+    assert "아버지가 돌아가셔서" in extract_main_content(html, "https://blog.example.com/a")
+
+
+def test_link_cells_of_a_table_at_the_top_of_the_article_are_kept():
+    table = (
+        "<table><tr><td>목록</td><td>구간</td></tr>"
+        '<tr><td><a href="/1">1편</a></td><td>복개 시점부터 합류점까지</td></tr>'
+        '<tr><td><p><a href="/2">2편</a></p></td><td>동부시장 입구까지</td></tr></table>'
+    )
+    html = page(f"<article>{table}<p>{'본문을 이루는 긴 문장입니다. ' * 30}</p></article>")
+    out = extract_main_content(html, "https://blog.example.com/a")
+    assert "1편</a>" in out and "2편</a>" in out
+
+
+def test_a_byline_in_a_one_cell_layout_table_is_still_left_out():
+    head = '<table><tr><td><span><a href="/c">Television</a></span></td></tr></table>'
+    html = page(
+        f"<article>{head}<p>{'This is the long body sentence of the post. ' * 20}</p></article>"
+    )
+    assert "Television" not in extract_main_content(html, "https://blog.example.com/a")
+
+
+def test_a_menu_in_a_one_row_layout_table_is_still_left_out():
+    menu = '<table><tr><td><a href="/g">안부</a></td><td><a href="/n">공지글</a></td></tr></table>'
+    html = page(f"<article>{menu}<p>{'본문을 이루는 긴 문장입니다. ' * 30}</p></article>")
+    out = extract_main_content(html, "https://blog.example.com/a")
+    assert "안부" not in out and "공지글" not in out

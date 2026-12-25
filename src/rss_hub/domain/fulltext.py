@@ -305,6 +305,7 @@ _PROMO = re.compile(
     r"don'?t miss|click here|also read|see also|more from|get the latest)\b",
     re.I,
 )
+_INVISIBLE = re.compile("[\u200b-\u200d\u2060\ufeff]")
 _SENTENCE_END = re.compile(r"[.!?…。」”\"')\]]\s*$")
 _FURNITURE_TAGS = frozenset(
     {
@@ -326,6 +327,8 @@ _FURNITURE_TAGS = frozenset(
     }
     | {"h6", "header", "blockquote"}
 )  # 앞머리 군더더기가 될 수 있는 블록 요소(인라인 요소는 제외)
+_CELLS = frozenset({"td", "th"})
+_ROW_GROUPS = frozenset({"thead", "tbody", "tfoot"})
 _INLINE_FURNITURE = frozenset({"span", "a", "em", "i", "strong", "b", "small", "label"})
 _MEDIA_INSIDE = frozenset({"img", "figure", "picture", "pre", "table", "video", "audio", "code"})
 
@@ -418,6 +421,7 @@ def _is_noise_block(node: _Node) -> bool:
 
 def _sentence_like(text: str) -> bool:
     """문장처럼 보이는가: 세 낱말 이상이고 문장 부호로 끝난다(분류나 날짜 줄은 아니다)."""
+    text = _INVISIBLE.sub("", text)  # 네이버 블로그는 줄 끝에 폭 없는 공백을 붙인다
     return len(text) >= 12 and len(text.split()) >= 3 and bool(_SENTENCE_END.search(text))
 
 
@@ -446,9 +450,27 @@ def _may_be_furniture(node: _Node) -> bool:
     return node.tag in _INLINE_FURNITURE and not mixed
 
 
+def _elements(node: _Node, tags: frozenset[str]) -> list[_Node]:
+    return [c for c in node.children if not isinstance(c, str) and c.tag in tags]
+
+
+def _is_data_table(table: _Node) -> bool:
+    """칸이 둘 이상인 행이 두 줄 이상인 표. 한 줄짜리는 화면 배치용으로 본다."""
+    groups = [table, *_elements(table, _ROW_GROUPS)]
+    rows = [row for group in groups for row in _elements(group, frozenset({"tr"}))]
+    return sum(len(_elements(row, _CELLS)) > 1 for row in rows) > 1
+
+
+def _in_data_table(node: _Node) -> bool:
+    current = node.parent
+    while current is not None and current.tag != "table":
+        current = current.parent
+    return current is not None and _is_data_table(current)
+
+
 def _is_furniture(node: _Node, walk: "_Walk") -> bool:
     """앞머리의 짧은 군더더기(분류, 제목, 기자 줄, 날짜, 재생 시간, 읽기 목록 등)인가."""
-    if walk.text >= LEAD_ZONE or not _may_be_furniture(node):
+    if walk.text >= LEAD_ZONE or not _may_be_furniture(node) or _in_data_table(node):
         return False
     length = _measure(node)[0]
     if length == 0 or length > MAX_FURNITURE:
