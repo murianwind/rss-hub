@@ -53,3 +53,19 @@ def test_a_picture_between_blank_lines_keeps_one_on_each_side():
 def test_a_long_body_of_blank_lines_is_handled_quickly():
     html = "<p>a</p>" + "<div>" * 2000 + "<p><br></p>" * 20000 + "</div>" * 2000 + "<p>b</p>"
     assert collapse_blank_lines(html).count("<br>") == 1
+
+
+@pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        ("<p>a</p><br><br><br><p>b</p>", f"<p>a</p>{ONE}<p>b</p>"),
+        ("<br><br><p>a</p><br><br>", "<p>a</p>"),
+        ("<p>a</p><p><br></p><br><br><p><br></p><p>b</p>", f"<p>a</p>{ONE}<p>b</p>"),
+        ("<p>a</p><br><br>b", f"<p>a</p>{ONE}b"),
+        ("a<br><br>b", "a<br><br>b"),
+        ('<img src="x.jpg"><br><br>b', '<img src="x.jpg"><br><br>b'),
+        ("<p><br>a</p>", "<p><br>a</p>"),
+    ],
+)
+def test_line_breaks_between_blocks_count_as_blank_lines(html, expected):
+    assert collapse_blank_lines(html) == expected

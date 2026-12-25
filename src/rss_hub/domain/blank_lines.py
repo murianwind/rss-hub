@@ -15,6 +15,10 @@ _INLINE = frozenset(
     {"a", "abbr", "b", "code", "em", "font", "i", "mark", "s", "small", "span", "strong", "sub",
      "sup", "u"}
 )  # fmt: skip
+_BOUNDARIES = _BLOCKS | {
+    "blockquote", "figure", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "li", "ol", "pre", "table",
+    "ul",
+}  # fmt: skip
 _KEPT_AS_IS = frozenset({"pre", "table"})  # 코드와 표 안의 빈 줄은 모양의 일부다
 
 
@@ -43,23 +47,31 @@ def _shows(token: str) -> bool:
 
 
 def _blank_blocks(tokens: list[str]) -> dict[int, int]:
-    """빈 줄인 가장 바깥 p, div의 시작과 끝 위치."""
+    """빈 줄인 가장 바깥 p, div와, 덩어리 사이에 홀로 있는 br의 시작과 끝 위치."""
     found: dict[int, int] = {}
     stack = [_Block(-1)]
-    kept = 0
+    kept = paragraphs = 0
+    at_boundary = True  # 바로 앞이 글의 처음이나 덩어리의 경계인가
     for index, token in enumerate(tokens):
         current = stack[-1]
         if not token.startswith("<"):
             current.visible |= _is_text(token)
             # 태그 사이의 줄바꿈과 띄어쓰기는 화면에 줄을 만들지 않는다
             current.marker |= "\xa0" in token or bool(_INVISIBLE.search(token))
+            at_boundary &= not _is_text(token)
             continue
         name, closing = _tag_name(token), token.startswith("</")
         if name in _KEPT_AS_IS:
             kept += -1 if closing else 1
         if name == "br":
             current.marker = True
-        elif name in _BLOCKS and not closing:
+            if at_boundary and not paragraphs and not kept:  # p 안에는 덩어리를 넣을 수 없다
+                found[index] = index
+            continue
+        at_boundary = name in _BOUNDARIES
+        if name == "p":
+            paragraphs += -1 if closing else 1
+        if name in _BLOCKS and not closing:
             stack.append(_Block(index))
         elif name in _BLOCKS and len(stack) > 1:
             block = stack.pop()

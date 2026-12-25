@@ -15,7 +15,7 @@ from tests.fakes.wordpress_page import WP_BODY, WP_FOOTER
 from tests.keywords.browser import BROWSER
 from tests.keywords.page import body
 
-bind(globals(), "18_full_text.feature", [f"FTX-{n:02d}" for n in range(1, 39)])
+bind(globals(), "18_full_text.feature", [f"FTX-{n:02d}" for n in range(1, 40)])
 
 LINK = "https://blog.example.com/post/1"
 FULL = "원문 전체에만 있는 본문 문장입니다. " * 30
@@ -254,6 +254,12 @@ def _blank_lines(world, ctx):
     blanks = "<p><span>&#8203;</span></p>" * 7
     last = "빈 줄 뒤에 이어지는 다른 문단입니다."
     _news_page(world, ctx, f"<article><p>{FULL}</p>{blanks}<p>{last}</p></article>")
+
+
+@given("전문을 가져올 수 없고 RSS 본문의 문단 사이에 빈 줄이 여러 개 있는 글이 있다")
+def _blank_lines_in_feed(world, ctx):
+    content = "<p>첫 문단입니다.</p><p><br></p><br><br><p>&nbsp;</p><p>둘째 문단입니다.</p>"
+    ctx.article = world.article(link="", content=content)
 
 
 @then("본문의 두 문단 사이에 빈 줄이 하나만 보인다")
