@@ -93,7 +93,7 @@ class FullTextService:
         if (
             not found_all
             and rss_length >= MIN_RSS_TO_COMPARE
-            and len(strip_html(html)) < SHORTER_RATIO * rss_length
+            and len(strip_html(extraction.full_html)) < SHORTER_RATIO * rss_length
         ):
             return self._failed(article, SHORTER_THAN_RSS)  # RSS가 이미 더 완전한 전문이다
         self._articles.save_full_text(article.id, html[:MAX_FULL_TEXT_CHARS])

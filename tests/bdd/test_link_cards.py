@@ -7,8 +7,10 @@ from pytest_bdd import given, parsers, then, when
 
 from rss_hub.domain.fulltext import extract_main_content
 from tests.bdd.binding import bind
+from tests.fakes.discovery_fetcher import FakeDiscoveryFetcher
+from tests.fakes.viewer_world import open_world
 
-bind(globals(), "40_link_cards.feature", [f"LCD-{n:02d}" for n in range(1, 6)])
+bind(globals(), "40_link_cards.feature", [f"LCD-{n:02d}" for n in range(1, 9)])
 
 LINK = "https://www.example.org/tool.html"
 TITLE = "PDF 변환 도구 소개 페이지"
@@ -54,6 +56,12 @@ def _page(blog: str, body: str) -> str:
 @pytest.fixture
 def ctx():
     return SimpleNamespace(html="", url="", out="")
+
+
+@pytest.fixture
+def world(tmp_path):
+    with open_world(tmp_path, fetcher=FakeDiscoveryFetcher()) as opened:
+        yield opened
 
 
 def _write(ctx, blog: str, title: str, after: str) -> None:
@@ -135,3 +143,56 @@ def _media_kept(ctx):
 @then("주소 줄 뒤의 마무리 문단이 남는다")
 def _tail_kept(ctx):
     assert "마무리 문장입니다" in ctx.out, ctx.out
+
+
+LONG_TEXT = "카드 설명으로 실린 문장은 이렇게 길게 이어집니다. " * 10
+URL_TITLE = "https://www.example.org/very-long-address"
+
+
+@given("RSS 본문에 긴 설명의 카드가 실린 티스토리 글이 있다")
+def _card_in_rss(world, ctx):
+    card, link = BLOGS["티스토리"]
+    body = "".join(
+        "<p>" + f"{n}번째 문단에만 있는 본문 문장이 여기에 있습니다. " * 8 + "</p>"
+        for n in range(1, 5)
+    )
+    full_card = card(TITLE).replace(SUMMARY, LONG_TEXT)
+    world.fetcher.page(link, _page("티스토리", body + full_card))
+    reference = f"{body}<figure><a href='{LINK}'><p>{TITLE}</p><p>{LONG_TEXT}</p></a></figure>"
+    ctx.article = world.article(link=link, content=reference)
+
+
+@when("그 글을 연다")
+def _open(world, ctx):
+    ctx.out = world.get(f"/a/{ctx.article}").text
+
+
+@then("원문 전문이 저장되고 카드는 제목 링크로 남는다")
+def _stored(world, ctx):
+    stored = world.articles.get(ctx.article)
+    assert stored.full_status == "ok", stored.full_error
+    assert _linked(stored.full_html, TITLE) and "카드 설명으로" not in stored.full_html
+
+
+@given("티스토리 글 중간에 긴 링크 카드가 있고 끝에 홍보 문단이 있다")
+def _promo_after_card(ctx):
+    card, ctx.url = BLOGS["티스토리"]
+    body = SENTENCES + card(TITLE).replace(SUMMARY, LONG_TEXT)
+    body += "<p>" + "이어지는 문장입니다. " * 15 + "</p><p>Check out our weekly newsletter.</p>"
+    ctx.html = _page("티스토리", body)
+
+
+@then("홍보 문단은 남지 않는다")
+def _no_promo(ctx):
+    assert "Check out" not in ctx.out and "이어지는 문장" in ctx.out, ctx.out
+
+
+@given("티스토리 글이 제목이 주소인 링크 카드로 끝난다")
+def _url_titled(ctx):
+    card, ctx.url = BLOGS["티스토리"]
+    ctx.html = _page("티스토리", SENTENCES + "<p>마무리 인사</p>" + card(URL_TITLE))
+
+
+@then("앞 문단과 주소 링크가 남는다")
+def _url_link_kept(ctx):
+    assert "마무리 인사" in ctx.out and _linked(ctx.out, URL_TITLE), ctx.out

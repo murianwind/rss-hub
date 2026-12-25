@@ -13,7 +13,7 @@ from html import escape
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
-from rss_hub.domain.link_cards import collapse_link_cards
+from rss_hub.domain.link_cards import card_link, is_link_card
 from rss_hub.domain.sanitize import (
     emoji_text,
     image_address,
@@ -746,6 +746,8 @@ class _Walk:
         self.seen: set[str] = set()  # 이미 낸 문단(같은 문단을 두 번 내지 않는다)
         self.skipped = 0  # 건너뛴 글자 수(글에서 지나온 위치를 셀 때 낸 글자와 함께 센다)
         self.top: _Node | None = None  # 본문으로 고른 덩어리(뒤에 본문이 더 있는지 볼 때의 한계)
+        self.short_cards = False  # 참이면 링크 카드를 제목 링크 한 줄로 낸다(마지막 출력)
+        self.cards = False  # 낸 덩어리에 링크 카드가 있었는가
         self.link_post = False  # 고른 덩어리의 글자가 대부분 링크인가(뉴스 모음 글)
         self.lenient = (
             False  # 참이면 링크 목록만 빼고 끝 안내, 앞머리, 홍보로 자르는 규칙은 쓰지 않는다
@@ -865,6 +867,17 @@ def _promo_tail_start(node: _Node, walk: _Walk) -> int | None:
     return None
 
 
+def _emit_card(node: _Node, walk: _Walk) -> bool:
+    """마지막 출력에서 카드를 제목 링크 한 줄로 낸다. 냈으면 참."""
+    walk.cards = True
+    if not walk.short_cards or (link := card_link(node)) is None:
+        return False
+    href, label = link
+    walk.emit(f'<div><p><a href="{escape(href, quote=True)}">{escape(label)}</a></p></div>')
+    walk.text += _measure(node)[0]  # 위치는 카드 전체를 지난 것으로 센다
+    return True
+
+
 def _serialize(node: _Node, walk: _Walk, depth: int = 0) -> None:
     if depth > MAX_DEPTH or walk.chars > MAX_OUTPUT_CHARS or walk.cut:
         return
@@ -886,6 +899,8 @@ def _serialize(node: _Node, walk: _Walk, depth: int = 0) -> None:
         return
     if _skip_block(node, walk):
         walk.skipped += _measure(node)[0]  # 버린 글자도 지나온 위치로 센다
+        return
+    if is_link_card(node) and _emit_card(node, walk):
         return
     attrs = {k: v for k, v in node.attrs.items() if k in _KEEP_ATTRS}
     if node.tag == "img" and (src := image_address(node.attrs, walk.base_url)):
@@ -1073,6 +1088,7 @@ def reference_is_complete(reference_html: str) -> bool:
 class Extraction:
     html: str  # 정제된 본문
     coverage: float | None  # RSS 내용이 들어 있는 비율(비교할 RSS가 없으면 None)
+    full_html: str  # 링크 카드를 줄이기 전의 본문(RSS와 길이를 견줄 때 쓴다)
 
 
 def _is_link_post(node: _Node) -> bool:
@@ -1081,13 +1097,32 @@ def _is_link_post(node: _Node) -> bool:
     return 2 * links > text and _is_named_body(node)
 
 
-def _render(node: _Node, base_url: str, title: str, *, lenient: bool) -> str | None:
+def _render(
+    node: _Node, base_url: str, title: str, *, lenient: bool, short_cards: bool = False
+) -> tuple[str, bool]:
+    """(정제한 본문, 링크 카드가 있었는가)."""
     walk = _Walk(base_url, title, _measure(node)[0])
-    walk.top, walk.lenient = node, lenient
+    walk.top, walk.lenient, walk.short_cards = node, lenient, short_cards
     walk.link_post = _is_link_post(node)
     _serialize(node, walk)
-    clean = sanitize_html("".join(walk.out), base_url)
+    return sanitize_html("".join(walk.out), base_url), walk.cards
+
+
+def _full_render(
+    node: _Node, base_url: str, title: str, *, lenient: bool, carded: set[int]
+) -> str | None:
+    """카드를 그대로 둔 본문. 고르고 비교하는 데 쓴다. 너무 짧으면 None.
+
+    낸 덩어리에 링크 카드가 있으면 carded에 (덩어리, 자르는 방식)을 적는다.
+    """
+    clean, has_cards = _render(node, base_url, title, lenient=lenient)
+    if has_cards:
+        carded.add(_render_key(node, lenient))
     return clean if _plain_length(clean) >= MIN_TEXT_LENGTH else None
+
+
+def _render_key(node: _Node, lenient: bool) -> int:
+    return id(node) * 2 + lenient
 
 
 def _attempts(best: _Node) -> list[tuple[_Node, bool]]:
@@ -1104,6 +1139,14 @@ def _attempts(best: _Node) -> list[tuple[_Node, bool]]:
     return attempts
 
 
+@dataclass(frozen=True)
+class _Choice:
+    node: _Node  # 고른 덩어리
+    lenient: bool
+    full: str  # 카드를 그대로 둔 본문
+    coverage: float | None
+
+
 def extract_article(
     html: str, base_url: str, title: str = "", reference: str = ""
 ) -> Extraction | None:
@@ -1117,27 +1160,41 @@ def extract_article(
         builder.close()
     except Exception:  # 해석할 수 없는 HTML도 있다: 본문 없음으로 처리한다
         return None
-    collapse_link_cards(builder.root, _measure)
     best = _best(builder.root)
     if best is None:
         return None
-    first = _render(best, base_url, title, lenient=False)
+    carded: set[int] = set()
+    choice = _choose(best, base_url, title, reference, carded)
+    if choice is None:
+        return None
+    shown = choice.full
+    if _render_key(choice.node, choice.lenient) in carded:  # 카드가 있을 때만 한 번 더 낸다
+        shown, _ = _render(choice.node, base_url, title, lenient=choice.lenient, short_cards=True)
+    return Extraction(shown, choice.coverage, choice.full)
+
+
+def _choose(
+    best: _Node, base_url: str, title: str, reference: str, carded: set[int]
+) -> _Choice | None:
+    """어느 덩어리를 얼마나 자를지 정한다."""
+    first = _full_render(best, base_url, title, lenient=False, carded=carded)
     if not reference or reference_coverage(reference, "") is None:  # 비교할 RSS가 없다
-        return None if first is None else Extraction(first, None)
-    chosen = first
+        return None if first is None else _Choice(best, False, first, None)
+    chosen, chosen_node, chosen_lenient = first, best, False
     chosen_coverage = 0.0 if first is None else reference_coverage(reference, first) or 0.0
     if chosen_coverage >= COVERAGE_MIN:
-        return Extraction(first or "", chosen_coverage)
+        return _Choice(best, False, first or "", chosen_coverage)
     for node, lenient in _attempts(best):
-        retry = _render(node, base_url, title, lenient=lenient)
+        retry = _full_render(node, base_url, title, lenient=lenient, carded=carded)
         found = 0.0 if retry is None else reference_coverage(reference, retry) or 0.0
         if retry is not None and found > chosen_coverage:
-            chosen, chosen_coverage = retry, found
+            chosen, chosen_node, chosen_lenient = retry, node, lenient
+            chosen_coverage = found
             if found >= COVERAGE_MIN:
                 break
     if chosen is None or (chosen_coverage == 0 and _is_link_post(best)):
         return None  # RSS와 겹치는 것이 없는 링크 목록은 다른 기사 모음일 수 있다
-    return Extraction(chosen, chosen_coverage)
+    return _Choice(chosen_node, chosen_lenient, chosen, chosen_coverage)
 
 
 def extract_main_content(html: str, base_url: str, title: str = "") -> str | None:
