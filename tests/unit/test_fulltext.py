@@ -1117,13 +1117,13 @@ def test_a_naver_photo_with_a_linked_source_caption_is_kept():
     assert "p.jpg" in out and "출처 OGQ" in out
 
 
-def test_a_naver_link_preview_card_is_kept():
+def test_a_naver_link_preview_card_leaves_its_title_link():
     card = (
         "<div class='se-component se-oglink'><a href='/x'><img src='https://img.example.com/t.jpg'></a>"
-        "<a href='/x'>조석래 회장 건강악화로 재입원</a></div>"
+        "<a href='/x'><strong class='se-oglink-title'>조석래 회장 건강악화로 재입원</strong></a></div>"
     )
     out = naver(card)
-    assert "t.jpg" in out and "재입원" in out
+    assert "t.jpg" not in out and "재입원</a>" in out
 
 
 def test_words_wrapped_in_spans_inside_a_lead_paragraph_are_kept():
