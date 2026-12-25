@@ -361,6 +361,13 @@ def test_an_unusable_lazy_load_address_keeps_the_picture_in_src(lazy):
     assert 'src="https://cdn.example.com/a.png"' in clean(html)
 
 
+@pytest.mark.parametrize("lazy", ["/real.jpg", "//cdn.example.com/real.jpg"])
+def test_a_lazy_address_that_resolves_to_http_keeps_the_https_picture_in_src(lazy):
+    html = f'<img src="https://cdn.example.com/a.png" data-lazy-src="{lazy}">'
+    out = sanitize_html(html, "http://blog.example.com/post")
+    assert 'src="https://cdn.example.com/a.png"' in out
+
+
 @pytest.mark.parametrize(
     "extra",
     ['data-id="12"', 'data-link="https://x.example.com/page"', 'data-srcset="a.png 1x, b.png 2x"'],

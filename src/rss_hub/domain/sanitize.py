@@ -62,7 +62,7 @@ def _safe_url(raw: str, base_url: str) -> str | None:
     return url if len(url) <= MAX_URL_LENGTH else None
 
 
-def image_address(attrs: dict[str, str]) -> str:
+def image_address(attrs: dict[str, str], base_url: str = "") -> str:
     """이미지의 실제 주소. 늦게 불러오는 그림은 data-* 속성에 주소가 있다.
 
     data-lazy-src는 늦은 로딩 도구가 원래 주소를 두는 자리라, src에 흐린 임시 그림이 있어도
@@ -72,7 +72,7 @@ def image_address(attrs: dict[str, str]) -> str:
     """
     lazy = attrs.get("data-lazy-src", "")
     # 화면에 낼 수 없는 값(about:blank, http 주소)이 멀쩡한 src를 밀어내지 않게 https만 쓴다
-    if (_safe_url(lazy, _ANY_PAGE) or "").startswith("https://"):
+    if (_safe_url(lazy, base_url or _ANY_PAGE) or "").startswith("https://"):
         return lazy
     src = attrs.get("src", "")
     if src and not src.lower().startswith("data:"):
@@ -183,7 +183,7 @@ class _Cleaner(HTMLParser):
         if text := emoji_text(values):
             self._out.append(html.escape(text))
             return
-        url = _safe_url(image_address(values), self._base)
+        url = _safe_url(image_address(values, self._base), self._base)
         if (
             url is None
             or not url.startswith("https://")

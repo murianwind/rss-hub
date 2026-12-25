@@ -613,7 +613,7 @@ def _serialize(node: _Node, walk: _Walk, depth: int = 0) -> None:
         walk.skipped += _measure(node)[0]  # 버린 글자도 지나온 위치로 센다
         return
     attrs = {k: v for k, v in node.attrs.items() if k in _KEEP_ATTRS}
-    if node.tag == "img" and (src := image_address(node.attrs)):
+    if node.tag == "img" and (src := image_address(node.attrs, walk.base_url)):
         attrs["src"] = src
     aligned = node.tag in ("img", "figure") or (node.tag == "div" and is_caption_box(node.attrs))
     if aligned and "class" in node.attrs:
