@@ -457,7 +457,7 @@ def _is_button_list(node: _Node) -> bool:
     """단추를 담던 목록인가. 목록이나 항목째 버릴 것(공유, 관련 글)은 단추로 치지 않는다."""
     if node.tag not in ("ul", "ol") or node.dropped:
         return False
-    return not any(not isinstance(c, str) and c.dropped for c in node.children)
+    return not any(not isinstance(c, str) and c.tag == "li" and c.dropped for c in node.children)
 
 
 def _is_control_box(node: _Node) -> bool:
