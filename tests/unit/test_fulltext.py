@@ -1443,5 +1443,7 @@ def test_a_button_list_with_a_form_inside_is_still_a_control():
     controls = (
         "<div><label>Download</label><ul><li><button>Slides</button></li>"
         '<form action="/pdf"><input type="hidden"></form></ul></div>'
+        "<div><span>37:27</span></div>"
     )
-    assert "Download" not in _extracted(controls)
+    result = _extracted(f"<div>{controls}</div>")
+    assert "Download" not in result and "37:27" not in result
