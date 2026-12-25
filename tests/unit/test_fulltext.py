@@ -1184,3 +1184,26 @@ def test_a_block_full_of_empty_elements_is_handled_quickly(tag):
     started = time.perf_counter()
     extract_main_content(page(f"<article>{block}</article>"), "https://a.com/x")
     assert time.perf_counter() - started < 5
+
+
+@pytest.mark.parametrize("wrapper", ["widget Blog", "sidebar_layout", "sidebar-layout-inner"])
+def test_a_body_wrapper_with_a_noise_like_name_is_read(wrapper):
+    body_text = "This is the long body sentence of the post. " * 20
+    html = page(f'<div class="{wrapper}"><div class="post-body"><p>{body_text}</p></div></div>')
+    assert "long body sentence" in (extract_main_content(html, "https://a.com/x") or "")
+
+
+@pytest.mark.parametrize("wrapper", ["widget PopularPosts", "sidebar", "sidebar_right", "widget"])
+def test_real_side_blocks_are_still_left_out(wrapper):
+    body_text = "This is the long body sentence of the post. " * 20
+    side = f'<div class="{wrapper}"><p>Unrelated side block words are here.</p></div>'
+    html = page(f"<article><p>{body_text}</p>{side}</article>")
+    assert "Unrelated side block" not in extract_main_content(html, "https://a.com/x")
+
+
+def test_the_share_and_label_footer_of_a_blogger_post_is_left_out():
+    body_text = "This is the long body sentence of the post. " * 20
+    footer = "<div class='post-footer'><span>Email This BlogThis! Share to X</span></div>"
+    html = page(f"<div class='widget Blog'><p>{body_text}</p>{footer}</div>")
+    out = extract_main_content(html, "https://a.com/x")
+    assert "long body sentence" in out and "BlogThis" not in out
