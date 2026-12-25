@@ -12,6 +12,7 @@ from rss_hub.domain.fulltext import (
     COVERAGE_MIN,
     MAX_SHELL_LENGTH,
     MIN_TEXT_LENGTH,
+    Extraction,
     _reference_keys,
     extract_article,
     extract_main_content,
@@ -1336,3 +1337,103 @@ def test_a_main_element_counts_as_a_named_body():
 )
 def test_menus_and_table_sections_keep_their_shape(markup, expected):
     assert expected in _extracted(markup)
+
+
+_TALK = "모든 기술 부채가 같지는 않다"
+_SUMMARY = (
+    "이 발표는 기술 부채의 우선순위를 정하는 방법과 경영진을 설득하는 방법을 설명합니다. " * 3
+)
+_PLAYER = (
+    '<div class="box"><div class="switch"><label>View Presentation</label>'
+    "<ul><li><button>Slides</button></li><li><button>Video</button></li></ul></div>"
+    "<div><div>Speed:<ul><li></li><li></li></ul></div><div><span>37:27</span></div></div></div>"
+)
+
+
+def _talk_page(controls: str = "") -> Extraction | None:
+    """요약이 대본 바깥에 있어서 범위를 넓혀 다시 뽑는 발표 영상 페이지."""
+    transcript = f"<p>{LONG}</p>" * 20
+    html = page(
+        f"<article><h1>{_TALK}</h1>{controls}<div><p>{_SUMMARY}</p></div>"
+        f'<div id="presentationNotes">{transcript}</div></article>'
+    )
+    return extract_article(html, "https://a.com/x", _TALK, f"<p>{_SUMMARY}</p>")
+
+
+def test_player_controls_are_not_part_of_the_body():
+    result = _talk_page(_PLAYER)
+    assert result is not None and _SUMMARY.strip() in result.html
+    assert not re.search("View Presentation|Speed:|37:27|<li>", result.html)
+
+
+def test_the_title_is_not_repeated_when_a_wider_block_is_taken():
+    result = _talk_page()
+    assert result is not None and _SUMMARY.strip() in result.html
+    assert _TALK not in result.html
+
+
+def test_empty_list_items_are_left_out():
+    markup = "<ul><li>first item</li><li><button>x</button></li><li></li></ul>"
+    assert "<ul><li>first item</li></ul>" in _extracted(markup)
+
+
+@pytest.mark.parametrize(
+    "markup",
+    [
+        '<ul><li><img src="/a.jpg" alt="a"></li></ul>',
+        "<div><p>37:27</p></div>",
+    ],
+)
+def test_picture_items_and_lone_times_are_kept(markup):
+    result = _extracted(markup)
+    assert "<img" in result or "37:27" in result
+
+
+_EMPTY_DOTS = "<ul><li></li><li></li></ul>"
+
+
+@pytest.mark.parametrize(
+    ("markup", "kept"),
+    [
+        (f'<div><img src="/a.jpg" alt="a"><img src="/b.jpg" alt="b">{_EMPTY_DOTS}</div>', "b.jpg"),
+        (
+            f'<div><iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe>{_EMPTY_DOTS}</div>',
+            "dQw4w9WgXcQ",
+        ),
+        (
+            f"<div><div>Speed:{_EMPTY_DOTS}</div><p>12:30\n          점심 뒤에 시작하는 순서를 설명하는 문단입니다.</p></div>",
+            "점심 뒤에 시작하는",
+        ),
+    ],
+)
+def test_content_next_to_empty_controls_is_kept(markup, kept):
+    assert kept in _extracted(markup)
+
+
+def test_many_times_next_to_each_other_are_checked_quickly():
+    started = time.monotonic()
+    extract_main_content(
+        page(f"<article><p>{LONG}</p>{'<p>1:00</p>' * 20000}</article>"), "https://a.com/x"
+    )
+    assert time.monotonic() - started < 5
+
+
+def test_a_short_paragraph_beside_a_dropped_list_is_kept():
+    share = '<ul class="share"><li><a href="/x">공유</a></li></ul>'
+    assert "읽어 주셔서 감사합니다." in _extracted(
+        f"<div><p>읽어 주셔서 감사합니다.</p>{share}</div>"
+    )
+
+
+@pytest.mark.parametrize("space", ["&#8203;", "&#65279;"])
+def test_items_with_only_invisible_characters_are_left_out(space):
+    assert "<ul><li>first item</li></ul>" in _extracted(
+        f"<ul><li>first item</li><li>{space}</li></ul>"
+    )
+
+
+def test_a_short_paragraph_beside_a_list_of_dropped_items_is_kept():
+    share = '<ul><li class="share"><a href="/x">공유</a></li></ul>'
+    assert "읽어 주셔서 감사합니다." in _extracted(
+        f"<div><p>읽어 주셔서 감사합니다.</p>{share}</div>"
+    )

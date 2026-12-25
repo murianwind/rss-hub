@@ -15,7 +15,7 @@ from tests.fakes.wordpress_page import WP_BODY, WP_FOOTER
 from tests.keywords.browser import BROWSER
 from tests.keywords.page import body
 
-bind(globals(), "18_full_text.feature", [f"FTX-{n:02d}" for n in range(1, 37)])
+bind(globals(), "18_full_text.feature", [f"FTX-{n:02d}" for n in range(1, 38)])
 
 LINK = "https://blog.example.com/post/1"
 FULL = "원문 전체에만 있는 본문 문장입니다. " * 30
@@ -229,6 +229,24 @@ def _news_items() -> str:
 def _news_page(world, ctx, content: str) -> None:
     world.fetcher.page(LINK, f"<html><body>{content}</body></html>")
     ctx.article = world.article(link=LINK)
+
+
+@given("원문 페이지에 영상 플레이어 단추와 요약과 대본이 있는 발표 글이 있다")
+def _talk(world, ctx):
+    controls = "<div><label>View Presentation</label><ul><li></li><li></li></ul></div>"
+    transcript = f"<p>{FULL}</p>" * 20
+    _news_page(
+        world,
+        ctx,
+        f"<article>{controls}<p>{FULL}</p><div id='notes'>{transcript}</div></article>",
+    )
+
+
+@then("본문에 플레이어 단추의 글자와 빈 목록이 없다")
+def _no_controls(ctx):
+    text = body(ctx.response.text)
+    assert FULL.strip() in text
+    assert "View Presentation" not in text and "<li></li>" not in text
 
 
 @then("본문의 마지막 항목 안에 링크와 글이 함께 있다")
