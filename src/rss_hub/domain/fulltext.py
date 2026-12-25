@@ -13,6 +13,7 @@ from html import escape
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
+from rss_hub.domain.link_cards import collapse_link_cards
 from rss_hub.domain.sanitize import (
     emoji_text,
     image_address,
@@ -1116,6 +1117,7 @@ def extract_article(
         builder.close()
     except Exception:  # 해석할 수 없는 HTML도 있다: 본문 없음으로 처리한다
         return None
+    collapse_link_cards(builder.root, _measure)
     best = _best(builder.root)
     if best is None:
         return None
