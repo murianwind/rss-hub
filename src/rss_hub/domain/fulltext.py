@@ -82,7 +82,7 @@ def _is_negative(attrs: dict[str, str]) -> bool:
 
 
 class _Node:
-    __slots__ = ("attrs", "children", "dropped", "metrics", "parent", "tag")
+    __slots__ = ("attrs", "authored", "children", "dropped", "metrics", "parent", "tag")
 
     def __init__(self, tag: str, attrs: dict[str, str], parent: "_Node | None") -> None:
         self.tag = tag
@@ -90,7 +90,12 @@ class _Node:
         self.parent = parent
         self.children: list[_Node | str] = []
         self.metrics: tuple[int, int, int] | None = None  # (글자 수, 링크 글자 수, 문단 수)
-        self.dropped = tag in _DROP or (tag not in _STRUCTURAL and _is_negative(attrs))
+        # 작성자의 글만 담는 영역(과 그 안)인가. 노드마다 한 번만 정한다(조상을 거듭 훑지 않는다)
+        self.authored: bool = (parent is not None and parent.authored) or (
+            _AUTHORED_CLASS in attrs.get("class", "").split()
+        )
+        named_noise = tag not in _STRUCTURAL and not self.authored and _is_negative(attrs)
+        self.dropped = tag in _DROP or named_noise
 
 
 class _Builder(HTMLParser):
@@ -204,6 +209,8 @@ def _best(root: _Node) -> _Node | None:
         deeper = [(_raw(c), c) for c in _nearest_candidates(best)]
         deeper = [item for item in deeper if item[0] >= 0.85 * raw]
         if not deeper:
+            while best.parent is not None and best.parent.authored:
+                best = best.parent  # 작성 영역은 일부만 고르지 않는다
             return best
         deeper.sort(key=lambda item: -item[0])
         best = deeper[0][1]
@@ -328,6 +335,7 @@ _FURNITURE_TAGS = frozenset(
     | {"h6", "header", "blockquote"}
 )  # 앞머리 군더더기가 될 수 있는 블록 요소(인라인 요소는 제외)
 _CELLS = frozenset({"td", "th"})
+_AUTHORED_CLASS = "se-main-container"  # 네이버 스마트에디터의 본문
 _ROW_GROUPS = frozenset({"thead", "tbody", "tfoot"})
 _INLINE_FURNITURE = frozenset({"span", "a", "em", "i", "strong", "b", "small", "label"})
 _MEDIA_INSIDE = frozenset({"img", "figure", "picture", "pre", "table", "video", "audio", "code"})
@@ -437,7 +445,41 @@ def _has_media(node: _Node) -> bool:
     return False
 
 
-def _may_be_furniture(node: _Node) -> bool:
+def _in_paragraph(node: _Node) -> bool:
+    """문단 안의 span, a 등인가. 남는 문단의 글이므로 따로 버리지 않는다."""
+    outer: _Node | None = node
+    while outer is not None and outer.tag in _INLINE_FURNITURE:
+        outer = outer.parent
+    return outer is not node and outer is not None and outer.tag == "p"
+
+
+def _opening_children(parent: _Node) -> set[int]:
+    """앞에 글이 없는 자식들(글이 있는 첫 자식까지). <br>, 빈 링크 같은 것은 건너뛴다."""
+    found: set[int] = set()
+    for child in parent.children:
+        if isinstance(child, str):
+            break
+        found.add(id(child))
+        if _measure(child)[0]:
+            break
+    return found
+
+
+def _starts_paragraph(node: _Node, walk: "_Walk") -> bool:
+    """문단 맨 앞의 이름표인가(예: <p><strong>About the author:</strong> ...)."""
+    current = node
+    while current.tag != "p" and current.parent is not None:
+        parent = current.parent
+        opening = walk.openings.get(id(parent))
+        if opening is None:  # 부모마다 한 번만 본다(요소마다 형제를 훑으면 제곱 시간이 된다)
+            opening = walk.openings[id(parent)] = _opening_children(parent)
+        if id(current) not in opening:
+            return False
+        current = parent
+    return True
+
+
+def _may_be_furniture(node: _Node, walk: "_Walk") -> bool:
     """블록 요소는 되고, 인라인 요소(span, a, em 등)는 글 속에 섞여 있지 않을 때만 된다.
 
     문단 안에서 글과 섞인 기울임이나 링크("The news that <i>Daredevil</i> would...")는 글의 일부다.
@@ -446,8 +488,12 @@ def _may_be_furniture(node: _Node) -> bool:
     if node.tag in _FURNITURE_TAGS:
         return True
     parent = node.parent
-    mixed = parent is None or any(isinstance(c, str) for c in parent.children)
-    return node.tag in _INLINE_FURNITURE and not mixed
+    if node.tag not in _INLINE_FURNITURE or parent is None or _in_paragraph(node):
+        return False
+    mixed = walk.mixed.get(id(parent))
+    if mixed is None:  # 부모마다 한 번만 본다
+        mixed = walk.mixed[id(parent)] = any(isinstance(c, str) for c in parent.children)
+    return not mixed
 
 
 def _elements(node: _Node, tags: frozenset[str]) -> list[_Node]:
@@ -476,7 +522,7 @@ def _in_data_table(node: _Node, walk: "_Walk") -> bool:
 
 def _is_furniture(node: _Node, walk: "_Walk") -> bool:
     """앞머리의 짧은 군더더기(분류, 제목, 기자 줄, 날짜, 재생 시간, 읽기 목록 등)인가."""
-    if walk.text >= LEAD_ZONE or not _may_be_furniture(node) or _in_data_table(node, walk):
+    if walk.text >= LEAD_ZONE or not _may_be_furniture(node, walk) or _in_data_table(node, walk):
         return False
     length = _measure(node)[0]
     if length == 0 or length > MAX_FURNITURE:
@@ -485,7 +531,7 @@ def _is_furniture(node: _Node, walk: "_Walk") -> bool:
 
 
 def _is_decor_image(node: _Node) -> bool:
-    if node.tag != "img":
+    if node.tag != "img" or node.authored:  # 작성자가 넣은 사진은 이름으로 거르지 않는다
         return False
     src = image_address(node.attrs)
     if src.split("?")[0].lower().endswith(".svg"):
@@ -507,6 +553,8 @@ class _Walk:
         self.title = title
         self.title_done = False
         self.cut = False
+        self.openings: dict[int, set[int]] = {}  # 부모별 첫머리 자식
+        self.mixed: dict[int, bool] = {}  # 부모에 글이 직접 섞여 있는가
         self.tables: dict[int, bool] = {}  # 데이터 표 판정 결과
         self.seen: set[str] = set()  # 이미 낸 문단(같은 문단을 두 번 내지 않는다)
         self.skipped = 0  # 건너뛴 글자 수(글에서 지나온 위치를 셀 때 낸 글자와 함께 센다)
@@ -543,6 +591,8 @@ def _body_follows(node: _Node, walk: _Walk) -> bool:
 
 def _skip_block(node: _Node, walk: _Walk) -> bool:
     """글에 속하지 않는 한 덩어리인가(끝 안내는 walk.cut을 켠다)."""
+    if node.authored:  # 짧은 줄, 출처가 달린 사진, 링크 미리보기도 모두 글의 일부다
+        return False
     if walk.lenient:
         return node.tag in _LIST_TAGS and _is_noise_block(node)
     if node.tag in ("ul", "ol", "p", "div", "span", "section") and _is_noise_block(node):
@@ -550,7 +600,8 @@ def _skip_block(node: _Node, walk: _Walk) -> bool:
             walk.cut = True  # 글 끝의 상품 주소 뒤는 홍보(책 소개, 미리보기 카드)가 이어진다
         return True
     own = _own_text(node, 100)
-    if node.tag in _BLOCKS and 0 < len(own) <= 60:
+    mid_sentence = _in_paragraph(node) and not _starts_paragraph(node, walk)
+    if node.tag in _BLOCKS and 0 < len(own) <= 60 and not mid_sentence:
         if _is_marker(own) and _position(walk) >= CUT_AFTER_SHARE * walk.total:
             walk.cut = not _body_follows(node, walk)  # 글 중간의 관련 글 상자면 그 덩어리만 뺀다
             return True
@@ -559,6 +610,7 @@ def _skip_block(node: _Node, walk: _Walk) -> bool:
             walk.title_done = True
             return True
         in_date_zone = node.tag in ("p", "div", "span", "time") and walk.text < MAX_DATE_ZONE
+        in_date_zone = in_date_zone and not _in_paragraph(node)
         if in_date_zone and _DATE.match(own):
             return True
     if _is_furniture(node, walk) or _is_promo(node, walk):
@@ -651,7 +703,7 @@ def _serialize(node: _Node, walk: _Walk, depth: int = 0) -> None:
     walk.emit(f"<{node.tag}{rendered}>")
     if node.tag in _VOID:
         return
-    tail = None if walk.lenient else _promo_tail_start(node, walk)
+    tail = None if walk.lenient or node.authored else _promo_tail_start(node, walk)
     for index, child in enumerate(node.children):
         if tail is not None and index >= tail:
             walk.cut = True  # 글 끝의 홍보(주소 줄과 그 앞의 소개)는 여기서부터 뺀다
@@ -660,7 +712,7 @@ def _serialize(node: _Node, walk: _Walk, depth: int = 0) -> None:
             walk.text += len(child.strip())
             walk.emit(escape(child, quote=False))
             continue
-        if not walk.lenient and _is_label_of_noise(node, index):
+        if not (walk.lenient or node.authored) and _is_label_of_noise(node, index):
             continue  # 링크 목록 바로 앞의 이름표(예: Cybersecurity Guides)는 목록과 함께 뺀다
         _serialize(child, walk, depth + 1)
     walk.emit(f"</{node.tag}>")

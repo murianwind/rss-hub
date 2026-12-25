@@ -1091,3 +1091,96 @@ def test_a_one_column_link_table_at_the_top_is_treated_as_a_menu():
     table = '<table><tr><td><a href="/1">1편</a></td></tr><tr><td><a href="/2">2편</a></td></tr></table>'
     html = page(f"<article>{table}<p>{'본문을 이루는 긴 문장입니다. ' * 30}</p></article>")
     assert "1편" not in extract_main_content(html, "https://blog.example.com/a")
+
+
+def naver(inner):
+    tail = f"<div class='se-component se-text'><p>{'본문을 이루는 긴 문장입니다. ' * 30}</p></div>"
+    html = page(f"<div class='se-main-container'>{inner}{tail}</div>")
+    return extract_main_content(html, "https://m.blog.naver.com/PostView.naver?blogId=a&logNo=1")
+
+
+def test_short_lines_at_the_top_of_a_naver_post_are_all_kept():
+    lines = "".join(
+        f"<p><span>{t}</span></p>" for t in ("제목: 지푸라기 왕관", "저자: 박상영", "그런데 웬걸.")
+    )
+    out = naver(f"<div class='se-component se-text'>{lines}</div>")
+    assert all(t in out for t in ("지푸라기 왕관", "저자: 박상영", "그런데 웬걸."))
+
+
+def test_a_naver_photo_with_a_linked_source_caption_is_kept():
+    photo = (
+        "<div class='se-component se-image'><a href='/v'><img src='https://img.example.com/p.jpg'></a>"
+        "<p><a href='/a'>© 감서,</a> <a href='/o'>출처 OGQ</a></p></div>"
+    )
+    out = naver(photo)
+    assert "p.jpg" in out and "출처 OGQ" in out
+
+
+def test_a_naver_link_preview_card_is_kept():
+    card = (
+        "<div class='se-component se-oglink'><a href='/x'><img src='https://img.example.com/t.jpg'></a>"
+        "<a href='/x'>조석래 회장 건강악화로 재입원</a></div>"
+    )
+    out = naver(card)
+    assert "t.jpg" in out and "재입원" in out
+
+
+def test_words_wrapped_in_spans_inside_a_lead_paragraph_are_kept():
+    lead = "<p><span>정보 취약계층의 디지털 격차 해소는 </span><span>필수 과제</span><span>가 되었습니다.</span></p>"
+    html = page(f"<article>{lead}<p>{'본문을 이루는 긴 문장입니다. ' * 30}</p></article>")
+    assert "필수 과제" in extract_main_content(html, "https://blog.example.com/a")
+
+
+def test_authored_images_and_cards_are_not_dropped_because_of_their_names():
+    inner = (
+        "<div class='se-component se-image'><img src='https://img.example.com/logo.jpg'></div>"
+        "<div class='se-component se-oembed'><a href='/v'>함께 보면 좋은 영상 소개</a></div>"
+    )
+    out = naver(inner)
+    assert "logo.jpg" in out and "함께 보면 좋은 영상" in out
+
+
+def test_noise_outside_the_authored_area_is_still_left_out():
+    inside = "영역 안의 본문 문장입니다. " * 10
+    outside = "영역 밖의 본문 문장입니다. " * 30
+    html = page(
+        f"<article><div class='se-main-container'><p>{inside}</p></div><p>{outside}</p>"
+        "<div class='related-posts'><p>다른 글 추천 목록입니다.</p></div></article>"
+    )
+    out = extract_main_content(html, "https://blog.example.com/a")
+    assert "영역 안의 본문" in out and "영역 밖의 본문" in out and "다른 글 추천" not in out
+
+
+def _sentence_page(paragraph):
+    lead = "본문을 이루는 긴 문장입니다. " * 30
+    html = page(f"<article><p>{lead}</p>{paragraph}<p>마지막 문단입니다.</p></article>")
+    return extract_main_content(html, "https://blog.example.com/a")
+
+
+def test_a_date_span_inside_a_sentence_is_kept():
+    out = _sentence_page("<p><span>2026년 1월 2일</span><span>에 행사가 열렸습니다.</span></p>")
+    assert "2026년 1월 2일" in out
+
+
+def test_an_end_marker_word_in_the_middle_of_a_sentence_does_not_cut_the_article():
+    out = _sentence_page("<p>글에 다는 <span>태그</span><span>는 분류에 씁니다.</span></p>")
+    assert "태그" in out and "마지막 문단" in out
+
+
+def test_a_bold_label_opening_a_paragraph_still_ends_the_article():
+    out = _sentence_page("<p><strong>About the author:</strong> A guest writer.</p>")
+    assert "About the author" not in out and "마지막 문단" not in out
+
+
+@pytest.mark.parametrize("empty", ["<br>", '<a name="more"></a>'])
+def test_an_empty_element_before_the_label_does_not_hide_the_end_marker(empty):
+    out = _sentence_page(f"<p>{empty}<strong>About the author:</strong> A guest writer.</p>")
+    assert "About the author" not in out and "마지막 문단" not in out
+
+
+@pytest.mark.parametrize("tag", ["p", "div"])
+def test_a_block_full_of_empty_elements_is_handled_quickly(tag):
+    block = f"<{tag}>{'<br>' * 30_000}{'<span>글</span>' * 20_000}</{tag}>"
+    started = time.perf_counter()
+    extract_main_content(page(f"<article>{block}</article>"), "https://a.com/x")
+    assert time.perf_counter() - started < 5
