@@ -25,6 +25,7 @@ MIN_TEXT_LENGTH = 200  # 이보다 짧으면 본문을 찾지 못한 것으로 �
 MAX_DEPTH = 120  # 이보다 깊은 중첩은 잘라서 재귀가 넘치지 않게 한다
 MAX_NODES = 60000
 MAX_OUTPUT_CHARS = 400_000
+MAX_CONTROL_LABEL = 30  # 단추 상자에 적힌 이름표의 최대 글자 수
 NEWS_ITEM_LENGTH = 20  # 항목 평균 글자 수가 이 이상이면 기사 제목 모음(메뉴는 더 짧다)
 
 _VOID = frozenset(
@@ -380,6 +381,7 @@ _BLOCKS = frozenset(
     {"p", "div", "span", "section", "strong", "b", "h1", "h2", "h3", "h4", "h5", "h6"}
 )
 _LOGO = re.compile(r"(^|[^a-z])(logo|sprite|favicon|avatar|emoji|badge|icon)s?([^a-z]|$)", re.I)
+_DURATION = re.compile(r"^\s*\d{1,2}:\d{2}(?::\d{2})?\s*$")
 _DATE = re.compile(
     r"^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? \d{1,2},? \d{4}"
     r"|\d{4}[-./]\d{1,2}[-./]\d{1,2}\.?|\d{4}년 ?\d{1,2}월 ?\d{1,2}일)$",
@@ -429,6 +431,47 @@ _AUTHORED_CLASS = "se-main-container"  # 네이버 스마트에디터의 본문
 _ROW_GROUPS = frozenset({"thead", "tbody", "tfoot"})
 _INLINE_FURNITURE = frozenset({"span", "a", "em", "i", "strong", "b", "small", "label"})
 _MEDIA_INSIDE = frozenset({"img", "figure", "picture", "pre", "table", "video", "audio", "code"})
+
+
+def _is_blank(node: _Node) -> bool:
+    """글도 그림이나 영상도 없는가(단추와 아이콘만 있던 목록과 항목)."""
+    stack: list[_Node | str] = [node]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            if _INVISIBLE.sub("", item).strip():
+                return False
+        elif item.tag in _MEDIA_INSIDE or item.tag in _MEDIA_TAGS:
+            return False
+        elif not item.dropped:
+            stack.extend(item.children)
+    return True
+
+
+def _is_control_box(node: _Node) -> bool:
+    """짧은 이름표와 빈 목록만 있는 상자(영상 플레이어의 화면 전환, 속도, 내려받기 단추)."""
+    if node.tag not in ("div", "span", "section") or node.authored:
+        return False
+    lists = [c for c in node.children if not isinstance(c, str) and c.tag in ("ul", "ol")]
+    return (
+        bool(lists)
+        and all(_is_blank(c) for c in lists)
+        and _measure(node)[0] <= MAX_CONTROL_LABEL
+    )
+
+
+def _is_player_time(node: _Node) -> bool:
+    """플레이어 단추 옆에 적힌 재생 시간인가."""
+    if node.parent is None or not _DURATION.match(_own_text(node, 10)):
+        return False
+    return any(not isinstance(c, str) and _is_control_box(c) for c in node.parent.children)
+
+
+def _is_post_title(node: _Node, walk: "_Walk") -> bool:
+    """화면이 이미 보여 주는 글 제목과 같은, 처음 나오는 머리글인가."""
+    if node.tag not in ("h1", "h2", "h3") or not walk.title or walk.title_done:
+        return False
+    return _matches_title(_own_text(node, 100), walk.title)
 
 
 def _own_text(node: _Node, limit: int = 200) -> str:
@@ -717,6 +760,9 @@ def _skip_block(node: _Node, walk: _Walk) -> bool:
     if node.authored:  # 짧은 줄, 출처가 달린 사진, 링크 미리보기도 모두 글의 일부다
         return False
     if walk.lenient:
+        if _is_post_title(node, walk):
+            walk.title_done = True
+            return True
         return node.tag in _LIST_TAGS and _is_dropped_block(node, walk)
     if node.tag in ("ul", "ol", "p", "div", "span", "section") and _is_dropped_block(node, walk):
         if _is_bare_url(node) and _position(walk) >= PROMO_ZONE * walk.total:
@@ -728,8 +774,7 @@ def _skip_block(node: _Node, walk: _Walk) -> bool:
         if _is_marker(own) and _position(walk) >= CUT_AFTER_SHARE * walk.total:
             walk.cut = not _body_follows(node, walk)  # 글 중간의 관련 글 상자면 그 덩어리만 뺀다
             return True
-        is_title = node.tag in ("h1", "h2", "h3") and _matches_title(own, walk.title)
-        if walk.title and not walk.title_done and is_title:
+        if _is_post_title(node, walk):
             walk.title_done = True
             return True
         in_date_zone = node.tag in ("p", "div", "span", "time") and walk.text < MAX_DATE_ZONE
@@ -812,6 +857,10 @@ def _serialize(node: _Node, walk: _Walk, depth: int = 0) -> None:
         walk.emit(escape(text))  # 장식 그림으로 보고 버리면 글의 기호가 사라진다
         return
     if node.dropped or node.tag in _MEDIA_TAGS or _is_decor_image(node):
+        return
+    if node.tag in ("ul", "ol", "li") and _is_blank(node):
+        return
+    if _is_control_box(node) or _is_player_time(node):
         return
     if _skip_block(node, walk):
         walk.skipped += _measure(node)[0]  # 버린 글자도 지나온 위치로 센다
