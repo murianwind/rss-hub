@@ -16,8 +16,8 @@ _INLINE = frozenset(
      "sup", "u"}
 )  # fmt: skip
 _BOUNDARIES = _BLOCKS | {
-    "blockquote", "figure", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "li", "ol", "pre", "table",
-    "ul",
+    "blockquote", "caption", "dd", "dl", "dt", "figcaption", "figure", "h1", "h2", "h3", "h4",
+    "h5", "h6", "hr", "li", "ol", "pre", "table", "ul",
 }  # fmt: skip
 _KEPT_AS_IS = frozenset({"pre", "table"})  # 코드와 표 안의 빈 줄은 모양의 일부다
 

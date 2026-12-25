@@ -69,3 +69,16 @@ def test_a_long_body_of_blank_lines_is_handled_quickly():
 )
 def test_line_breaks_between_blocks_count_as_blank_lines(html, expected):
     assert collapse_blank_lines(html) == expected
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "<dl><dt>a</dt></dl>",
+        "<dl><dd>a</dd></dl>",
+        "<figure><figcaption>a</figcaption></figure>",
+        "<table><caption>a</caption></table>",
+    ],
+)
+def test_line_breaks_after_other_blocks_count_as_blank_lines(block):
+    assert collapse_blank_lines(f"{block}<br><br><br><p>b</p>") == f"{block}{ONE}<p>b</p>"
