@@ -1230,3 +1230,65 @@ def test_a_layout_modifier_that_mentions_a_sidebar_does_not_drop_the_body():
     wrapper = "sidebar-layout sidebar-layout--with-sidebar"
     html = page(f'<div class="{wrapper}"><div class="post-body"><p>{body_text}</p></div></div>')
     assert "long body sentence" in (extract_main_content(html, "https://a.com/x") or "")
+
+
+def _extracted(markup: str) -> str:
+    html = page(f"<article><p>{LONG}</p>{markup}</article>")
+    return extract_main_content(html, "https://a.com/x") or ""
+
+
+@pytest.mark.parametrize(
+    ("markup", "expected"),
+    [
+        ("<ul><li>first item<li>second item</ul>", "<li>first item</li><li>second item</li>"),
+        (
+            "<ul><li><span>first item<li>second item</ul>",
+            "<li><span>first item</span></li><li>second item</li>",
+        ),
+        (
+            "<dl><dt>term one<dd>meaning one<dt>term two</dl>",
+            "<dt>term one</dt><dd>meaning one</dd><dt>term two</dt>",
+        ),
+        (
+            "<table><tr><td>cell one<td>cell two<tr><td>cell three</table>",
+            "<tr><td>cell one</td><td>cell two</td></tr><tr><td>cell three</td></tr>",
+        ),
+        (
+            "<p>paragraph one<p>paragraph two<ul><li>item</ul>",
+            "<p>paragraph one</p><p>paragraph two</p><ul>",
+        ),
+    ],
+)
+def test_omitted_end_tags_are_implied(markup, expected):
+    assert expected in _extracted(markup)
+
+
+def test_a_nested_list_stays_inside_its_parent_item():
+    markup = "<ul><li>outer item<ul><li>inner one<li>inner two</ul><li>next outer</ul>"
+    expected = "<li>outer item<ul><li>inner one</li><li>inner two</li></ul></li><li>next outer</li>"
+    assert expected in _extracted(markup)
+
+
+def test_skipped_closing_tags_do_not_use_up_the_depth_limit():
+    block = "<div><span><b><i>word</div>" * 100
+    assert "<li>last item</li>" in _extracted(block + "<ul><li>last item</li></ul>")
+
+
+def _link_items(count: int) -> str:
+    return "".join(
+        f'<li><a href="/n/{n}">오늘 나온 개발 도구 소식 {n}번, 무엇이 달라졌는지 정리한 글 (example.com)</a>\n'
+        for n in range(count)
+    )
+
+
+def test_a_post_that_is_mostly_a_list_of_news_links_is_still_extracted():
+    html = page(
+        f'<div class="main"><div class="post-body"><ul>{_link_items(200)}</ul></div></div><div class="cap"></div>'
+    )
+    result = extract_main_content(html, "https://a.com/x") or ""
+    assert result.count("<li>") == 200 and "소식 199번" in result
+
+
+def test_a_page_with_only_an_unnamed_link_menu_has_no_body():
+    html = page(f'<div class="box"><ul>{_link_items(20)}</ul></div>')
+    assert extract_main_content(html, "https://a.com/x") is None

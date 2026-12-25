@@ -25,6 +25,7 @@ MIN_TEXT_LENGTH = 200  # 이보다 짧으면 본문을 찾지 못한 것으로 �
 MAX_DEPTH = 120  # 이보다 깊은 중첩은 잘라서 재귀가 넘치지 않게 한다
 MAX_NODES = 60000
 MAX_OUTPUT_CHARS = 400_000
+NEWS_ITEM_LENGTH = 20  # 항목 평균 글자 수가 이 이상이면 기사 제목 모음(메뉴는 더 짧다)
 
 _VOID = frozenset(
     {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "wbr"}
@@ -34,6 +35,31 @@ _DROP = frozenset(
     {
         "script", "style", "noscript", "nav", "aside", "footer", "header", "form", "iframe",
         "svg", "button", "select", "template", "object", "canvas", "dialog", "head", "title",
+    }
+)  # fmt: skip
+# 닫는 태그를 생략할 수 있는 요소: (여는 태그가 닫는 요소들, 찾을 때 넘지 않는 바깥 틀)
+# https://html.spec.whatwg.org/multipage/syntax.html#optional-tags
+_IMPLIED_END = {
+    "li": (frozenset({"li"}), frozenset({"ul", "ol"})),
+    "dt": (frozenset({"dt", "dd"}), frozenset({"dl"})),
+    "dd": (frozenset({"dt", "dd"}), frozenset({"dl"})),
+    "tr": (frozenset({"tr"}), frozenset({"table"})),
+    "td": (frozenset({"td", "th"}), frozenset({"tr", "table"})),
+    "th": (frozenset({"td", "th"}), frozenset({"tr", "table"})),
+}
+# 열려 있는 문단을 닫는 요소
+_ENDS_PARAGRAPH = frozenset(
+    {
+        "address", "article", "aside", "blockquote", "details", "div", "dl", "fieldset",
+        "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header",
+        "hr", "menu", "nav", "ol", "p", "pre", "section", "table", "ul",
+    }
+)  # fmt: skip
+# 문단을 찾아 올라갈 때 넘어갈 수 있는 글자 꾸밈 요소
+_PHRASING = frozenset(
+    {
+        "a", "abbr", "b", "code", "em", "font", "i", "mark", "s", "small", "span", "strong",
+        "sub", "sup", "u",
     }
 )  # fmt: skip
 _CANDIDATES = frozenset({"article", "main", "section", "div", "td", "body"})
@@ -119,6 +145,7 @@ class _Builder(HTMLParser):
         self._count += 1
         if self._count > MAX_NODES:
             return
+        self._close_implied(tag)
         node = _Node(tag, {k: (v or "") for k, v in attrs}, self._current)
         self._current.children.append(node)
         if tag not in _VOID and self._depth < MAX_DEPTH:
@@ -129,10 +156,40 @@ class _Builder(HTMLParser):
         walker = self._current
         while walker is not self.root:
             if walker.tag == tag:
-                self._current = walker.parent or self.root
-                self._depth = max(0, self._depth - 1)
+                self._close(walker)
                 return
             walker = walker.parent or self.root  # 열려 있는 것 중에 없으면(짝 없는 닫는 태그) 무시
+
+    def _close_implied(self, tag: str) -> None:
+        """이 태그가 열리면서 끝나는 문단, 목록 항목, 표의 칸을 닫는다."""
+        if tag in _ENDS_PARAGRAPH:
+            walker = self._current
+            while walker.tag in _PHRASING:
+                walker = walker.parent or self.root
+            if walker.tag == "p":
+                self._close(walker)
+        if tag not in _IMPLIED_END:
+            return
+        ended, boundary = _IMPLIED_END[tag]
+        outermost = None
+        walker = self._current
+        while walker is not self.root and walker.tag not in boundary:
+            if walker.tag in ended:
+                outermost = walker
+            walker = walker.parent or self.root
+        if outermost is not None:
+            self._close(outermost)
+
+    def _close(self, node: _Node) -> None:
+        """node와 그 안에서 아직 열려 있는 요소를 모두 닫는다."""
+        walker = self._current
+        while walker is not self.root:
+            self._depth -= 1
+            parent = walker.parent or self.root
+            if walker is node:
+                self._current = parent
+                return
+            walker = parent
 
     def handle_data(self, data: str) -> None:
         if data.strip():
@@ -204,6 +261,23 @@ def _nearest_candidates(node: _Node) -> list[_Node]:
     return found
 
 
+def _is_named_body(node: _Node) -> bool:
+    return node.tag == "article" or bool(_POSITIVE.search(_signature(node)))
+
+
+def _link_post(found: list[_Node]) -> _Node | None:
+    """글 모음처럼 링크가 대부분인 글은 점수가 음수라 고를 덩어리가 없다.
+
+    본문이라고 이름 붙은 덩어리 가운데 글자가 거의 다 들어 있는 가장 안쪽 것을 고른다.
+    """
+    named = [n for n in found if _is_named_body(n)]
+    most = max((_measure(n)[0] for n in named), default=0)
+    if most < MIN_TEXT_LENGTH:
+        return None
+    # found는 바깥에서 안쪽 순서라서 마지막 것이 가장 안쪽이다
+    return [n for n in named if _measure(n)[0] >= 0.85 * most][-1]
+
+
 def _best(root: _Node) -> _Node | None:
     found: list[_Node] = []
     _candidates(root, found)
@@ -212,6 +286,9 @@ def _best(root: _Node) -> _Node | None:
     scored = [(_score(node), index, node) for index, node in enumerate(found)]
     scored.sort(key=lambda item: (-item[0], item[1]))  # 점수 높은 순, 같으면 문서에서 먼저 나온 것
     best = scored[0][2]
+    text, links, _ = _measure(best)
+    if text < MIN_TEXT_LENGTH or (2 * links > text and not _is_named_body(best)):
+        return _link_post(found) or best  # 링크 모음 글: 이름 붙은 본문을 고른다
     while True:  # 거의 같은 점수의 자식이 있으면 더 좁은 쪽(본문에 가까운 쪽)으로 내려간다
         # article/main 가산점이 붙은 바깥 덩어리가 본문 블록을 가리지 못하도록 순수 점수로 비교한다
         raw = _raw(best)
@@ -411,6 +488,19 @@ def _is_noise_list(node: _Node) -> bool:
     return pure * 10 >= len(items) * 6 and (pure + short) * 10 >= len(items) * 8
 
 
+def _is_news_list(node: _Node) -> bool:
+    """항목 이름이 긴 목록(기사 제목 모음). 메뉴와 태그 목록은 이름이 짧다."""
+    items = [c for c in node.children if not isinstance(c, str) and c.tag == "li"]
+    if node.tag not in ("ul", "ol") or not items:
+        return False
+    return _measure(node)[0] >= NEWS_ITEM_LENGTH * len(items)
+
+
+def _is_dropped_block(node: _Node, walk: "_Walk") -> bool:
+    """메뉴처럼 버리는 덩어리인가. 링크 모음 글에서는 기사 제목 목록이 곧 본문이다."""
+    return _is_noise_block(node) and not (walk.link_post and _is_news_list(node))
+
+
 def _is_link_row(node: _Node) -> bool:
     """링크만 늘어놓은 줄(태그 목록 등): 링크 2개 이상이고 글자가 모두 링크 안에 있다."""
     if node.tag not in ("p", "div", "span", "section") or node.dropped:
@@ -529,9 +619,18 @@ def _in_data_table(node: _Node, walk: "_Walk") -> bool:
     return False
 
 
+def _in_list_item(node: _Node) -> bool:
+    current: _Node | None = node
+    while current is not None and current.tag != "li":
+        current = current.parent
+    return current is not None
+
+
 def _is_furniture(node: _Node, walk: "_Walk") -> bool:
     """앞머리의 짧은 군더더기(분류, 제목, 기자 줄, 날짜, 재생 시간, 읽기 목록 등)인가."""
     if walk.text >= LEAD_ZONE or not _may_be_furniture(node, walk) or _in_data_table(node, walk):
+        return False
+    if walk.link_post and _in_list_item(node):  # 링크 모음 글의 항목은 기사 제목이다
         return False
     length = _measure(node)[0]
     if length == 0 or length > MAX_FURNITURE:
@@ -568,6 +667,7 @@ class _Walk:
         self.seen: set[str] = set()  # 이미 낸 문단(같은 문단을 두 번 내지 않는다)
         self.skipped = 0  # 건너뛴 글자 수(글에서 지나온 위치를 셀 때 낸 글자와 함께 센다)
         self.top: _Node | None = None  # 본문으로 고른 덩어리(뒤에 본문이 더 있는지 볼 때의 한계)
+        self.link_post = False  # 고른 덩어리의 글자가 대부분 링크인가(뉴스 모음 글)
         self.lenient = (
             False  # 참이면 링크 목록만 빼고 끝 안내, 앞머리, 홍보로 자르는 규칙은 쓰지 않는다
         )
@@ -603,8 +703,8 @@ def _skip_block(node: _Node, walk: _Walk) -> bool:
     if node.authored:  # 짧은 줄, 출처가 달린 사진, 링크 미리보기도 모두 글의 일부다
         return False
     if walk.lenient:
-        return node.tag in _LIST_TAGS and _is_noise_block(node)
-    if node.tag in ("ul", "ol", "p", "div", "span", "section") and _is_noise_block(node):
+        return node.tag in _LIST_TAGS and _is_dropped_block(node, walk)
+    if node.tag in ("ul", "ol", "p", "div", "span", "section") and _is_dropped_block(node, walk):
         if _is_bare_url(node) and _position(walk) >= PROMO_ZONE * walk.total:
             walk.cut = True  # 글 끝의 상품 주소 뒤는 홍보(책 소개, 미리보기 카드)가 이어진다
         return True
@@ -893,6 +993,8 @@ class Extraction:
 def _render(node: _Node, base_url: str, title: str, *, lenient: bool) -> str | None:
     walk = _Walk(base_url, title, _measure(node)[0])
     walk.top, walk.lenient = node, lenient
+    text, links, _ = _measure(node)
+    walk.link_post = 2 * links > text and _is_named_body(node)
     _serialize(node, walk)
     clean = sanitize_html("".join(walk.out), base_url)
     return clean if _plain_length(clean) >= MIN_TEXT_LENGTH else None

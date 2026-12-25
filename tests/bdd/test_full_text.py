@@ -15,7 +15,7 @@ from tests.fakes.wordpress_page import WP_BODY, WP_FOOTER
 from tests.keywords.browser import BROWSER
 from tests.keywords.page import body
 
-bind(globals(), "18_full_text.feature", [f"FTX-{n:02d}" for n in range(1, 35)])
+bind(globals(), "18_full_text.feature", [f"FTX-{n:02d}" for n in range(1, 37)])
 
 LINK = "https://blog.example.com/post/1"
 FULL = "원문 전체에만 있는 본문 문장입니다. " * 30
@@ -207,6 +207,35 @@ def _blogger_article(world, ctx):
 @then("본문에 틀 안의 글이 보인다")
 def _wrapped_text_shown(ctx):
     assert FULL[:30] in body(ctx.response.text)
+
+
+@given("원문 페이지의 본문이 닫는 태그 없이 항목 200개를 나열한 목록인 글이 있다")
+def _unclosed_list(world, ctx):
+    _news_page(world, ctx, f"<article><p>{FULL}</p><ul>{_news_items()}</ul></article>")
+
+
+@given("원문 페이지의 본문이 기사 링크 목록으로만 된 뉴스 모음 글이 있다")
+def _link_post(world, ctx):
+    _news_page(world, ctx, f"<div class='post-body'><ul>{_news_items()}</ul></div>")
+
+
+def _news_items() -> str:
+    return "".join(
+        f'<li><a href="/n/{n}">오늘 나온 개발 도구 소식 {n}번, 무엇이 달라졌는지 정리한 글</a>\n'
+        for n in range(200)
+    )
+
+
+def _news_page(world, ctx, content: str) -> None:
+    world.fetcher.page(LINK, f"<html><body>{content}</body></html>")
+    ctx.article = world.article(link=LINK)
+
+
+@then("본문의 마지막 항목 안에 링크와 글이 함께 있다")
+def _last_item(ctx):
+    text = body(ctx.response.text)
+    last = next(item for item in text.split("<li>") if "소식 199번" in item).split("</li>")[0]
+    assert "<a " in last and "소식 199번, 무엇이 달라졌는지 정리한 글</a>" in last
 
 
 @given("원문 페이지의 본문 중간에 유튜브 영상이 들어 있는 글이 있다")
