@@ -15,7 +15,7 @@ from tests.fakes.wordpress_page import WP_BODY, WP_FOOTER
 from tests.keywords.browser import BROWSER
 from tests.keywords.page import body
 
-bind(globals(), "18_full_text.feature", [f"FTX-{n:02d}" for n in range(1, 31)])
+bind(globals(), "18_full_text.feature", [f"FTX-{n:02d}" for n in range(1, 32)])
 
 LINK = "https://blog.example.com/post/1"
 FULL = "원문 전체에만 있는 본문 문장입니다. " * 30
@@ -736,6 +736,16 @@ def _long_feed_footer(world, ctx):
 def _full_without_shorter(ctx):
     assert "원문 전문을 가져오지 못해" not in ctx.response.text
     assert "본문3 1번째로 나오는 문장" in body(ctx.response.text)
+
+
+@given("원문 페이지의 그림이 흐린 임시 주소와 늦은 로딩용 원래 주소를 함께 가진 글이 있다")
+def _blurred_placeholder_article(world, ctx):
+    _article_with_media(
+        world,
+        ctx,
+        "<img src='https://blog.example.com/real.jpg?type=w80_blur' "
+        "data-lazy-src='https://blog.example.com/real.jpg' alt='도표'>",
+    )
 
 
 @given("원문 페이지의 그림 주소가 늦은 로딩용 속성에만 있는 글이 있다")
