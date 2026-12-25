@@ -40,12 +40,16 @@ _DROP = frozenset(
 # 닫는 태그를 생략할 수 있는 요소: (여는 태그가 닫는 요소들, 찾을 때 넘지 않는 바깥 틀)
 # https://html.spec.whatwg.org/multipage/syntax.html#optional-tags
 _IMPLIED_END = {
-    "li": (frozenset({"li"}), frozenset({"ul", "ol"})),
+    "li": (frozenset({"li"}), frozenset({"ul", "ol", "menu"})),
     "dt": (frozenset({"dt", "dd"}), frozenset({"dl"})),
     "dd": (frozenset({"dt", "dd"}), frozenset({"dl"})),
     "tr": (frozenset({"tr"}), frozenset({"table"})),
     "td": (frozenset({"td", "th"}), frozenset({"tr", "table"})),
     "th": (frozenset({"td", "th"}), frozenset({"tr", "table"})),
+    **{
+        section: (frozenset({"thead", "tbody", "tfoot", "tr"}), frozenset({"table"}))
+        for section in ("thead", "tbody", "tfoot")
+    },
 }
 # 열려 있는 문단을 닫는 요소
 _ENDS_PARAGRAPH = frozenset(
@@ -262,7 +266,7 @@ def _nearest_candidates(node: _Node) -> list[_Node]:
 
 
 def _is_named_body(node: _Node) -> bool:
-    return node.tag == "article" or bool(_POSITIVE.search(_signature(node)))
+    return node.tag in ("article", "main") or bool(_POSITIVE.search(_signature(node)))
 
 
 def _link_post(found: list[_Node]) -> _Node | None:
@@ -821,13 +825,13 @@ def _serialize(node: _Node, walk: _Walk, depth: int = 0) -> None:
             walk.text += len(child.strip())
             walk.emit(escape(child, quote=False))
             continue
-        if not (walk.lenient or node.authored) and _is_label_of_noise(node, index):
+        if not (walk.lenient or node.authored) and _is_label_of_noise(node, index, walk):
             continue  # 링크 목록 바로 앞의 이름표(예: Cybersecurity Guides)는 목록과 함께 뺀다
         _serialize(child, walk, depth + 1)
     walk.emit(f"</{node.tag}>")
 
 
-def _is_label_of_noise(parent: _Node, index: int) -> bool:
+def _is_label_of_noise(parent: _Node, index: int, walk: "_Walk") -> bool:
     child = parent.children[index]
     if isinstance(child, str) or child.tag not in _BLOCKS:
         return False
@@ -840,7 +844,7 @@ def _is_label_of_noise(parent: _Node, index: int) -> bool:
         return False  # 링크가 있거나 문장으로 끝나면 본문이다(예: "Source: ...")
     if following is None or isinstance(following, str):
         return False  # 바로 뒤가 글자거나 없으면 이름표가 아니다
-    return _is_noise_block(following)
+    return _is_dropped_block(following, walk)
 
 
 # 자바스크립트나 메타 태그로만 다른 주소로 보내는 껍데기 페이지(예: 네이버 블로그의 글 주소)
@@ -990,11 +994,16 @@ class Extraction:
     coverage: float | None  # RSS 내용이 들어 있는 비율(비교할 RSS가 없으면 None)
 
 
+def _is_link_post(node: _Node) -> bool:
+    """글자가 대부분 링크인 본문(뉴스 모음 글)인가."""
+    text, links, _ = _measure(node)
+    return 2 * links > text and _is_named_body(node)
+
+
 def _render(node: _Node, base_url: str, title: str, *, lenient: bool) -> str | None:
     walk = _Walk(base_url, title, _measure(node)[0])
     walk.top, walk.lenient = node, lenient
-    text, links, _ = _measure(node)
-    walk.link_post = 2 * links > text and _is_named_body(node)
+    walk.link_post = _is_link_post(node)
     _serialize(node, walk)
     clean = sanitize_html("".join(walk.out), base_url)
     return clean if _plain_length(clean) >= MIN_TEXT_LENGTH else None
@@ -1044,7 +1053,9 @@ def extract_article(
             chosen, chosen_coverage = retry, found
             if found >= COVERAGE_MIN:
                 break
-    return None if chosen is None else Extraction(chosen, chosen_coverage)
+    if chosen is None or (chosen_coverage == 0 and _is_link_post(best)):
+        return None  # RSS와 겹치는 것이 없는 링크 목록은 다른 기사 모음일 수 있다
+    return Extraction(chosen, chosen_coverage)
 
 
 def extract_main_content(html: str, base_url: str, title: str = "") -> str | None:

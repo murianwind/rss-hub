@@ -1292,3 +1292,47 @@ def test_a_post_that_is_mostly_a_list_of_news_links_is_still_extracted():
 def test_a_page_with_only_an_unnamed_link_menu_has_no_body():
     html = page(f'<div class="box"><ul>{_link_items(20)}</ul></div>')
     assert extract_main_content(html, "https://a.com/x") is None
+
+
+def test_category_headings_in_a_news_post_are_kept():
+    groups = "".join(
+        f"<h3>분야 {name}</h3><ul>{_link_items(10)}</ul>" for name in ("하나", "둘", "셋")
+    )
+    result = extract_main_content(page(f'<div class="post-body">{groups}</div>'), "https://a.com/x")
+    assert "분야 둘" in (result or "") and "분야 셋" in (result or "")
+
+
+def test_a_list_of_other_articles_is_not_taken_when_it_shares_nothing_with_the_feed():
+    html = page(f'<div id="content"><ul>{_link_items(20)}</ul></div>')
+    reference = (
+        "<p>"
+        + "이 기사는 유료 구독자에게만 공개되는 것으로, 올해 반도체 시장의 흐름과 전망을 자세히 다루고 있습니다. "
+        * 10
+        + "</p>"
+    )
+    assert extract_article(html, "https://a.com/x", reference=reference) is None
+
+
+def test_a_main_element_counts_as_a_named_body():
+    result = extract_main_content(
+        page(f"<main><ul>{_link_items(20)}</ul></main>"), "https://a.com/x"
+    )
+    assert (result or "").count("<li>") == 20
+
+
+@pytest.mark.parametrize(
+    ("markup", "expected"),
+    [
+        ("<ul><li>outer<menu><li>inner</li></menu></li></ul>", "<li>outer<li>inner</li></li>"),
+        (
+            "<table><thead><tr><th>a<tbody><tr><td>b</table>",
+            "<thead><tr><th>a</th></tr></thead><tbody><tr><td>b</td></tr></tbody>",
+        ),
+        (
+            "<table><tbody><tr><td>a<tfoot><tr><td>b</table>",
+            "<tbody><tr><td>a</td></tr></tbody><tfoot><tr><td>b</td></tr></tfoot>",
+        ),
+    ],
+)
+def test_menus_and_table_sections_keep_their_shape(markup, expected):
+    assert expected in _extracted(markup)
