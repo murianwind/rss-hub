@@ -1299,7 +1299,7 @@ def test_category_headings_in_a_news_post_are_kept():
         f"<h3>분야 {name}</h3><ul>{_link_items(10)}</ul>" for name in ("하나", "둘", "셋")
     )
     result = extract_main_content(page(f'<div class="post-body">{groups}</div>'), "https://a.com/x")
-    assert "분야 둘" in (result or "") and "분야 셋" in (result or "")
+    assert all(f"분야 {name}" in (result or "") for name in ("하나", "둘", "셋"))
 
 
 def test_a_list_of_other_articles_is_not_taken_when_it_shares_nothing_with_the_feed():

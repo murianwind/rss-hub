@@ -630,11 +630,21 @@ def _in_list_item(node: _Node) -> bool:
     return current is not None
 
 
+def _heads_news_list(node: _Node) -> bool:
+    """바로 뒤에 기사 제목 목록이 오는 소제목(뉴스 모음의 분류 제목)인가."""
+    if node.tag not in ("h2", "h3", "h4", "h5", "h6") or node.parent is None:
+        return False
+    siblings = node.parent.children
+    later = (c for c in siblings[siblings.index(node) + 1 :] if not isinstance(c, str))
+    following = next(later, None)
+    return following is not None and _is_news_list(following)
+
+
 def _is_furniture(node: _Node, walk: "_Walk") -> bool:
     """앞머리의 짧은 군더더기(분류, 제목, 기자 줄, 날짜, 재생 시간, 읽기 목록 등)인가."""
     if walk.text >= LEAD_ZONE or not _may_be_furniture(node, walk) or _in_data_table(node, walk):
         return False
-    if walk.link_post and _in_list_item(node):  # 링크 모음 글의 항목은 기사 제목이다
+    if walk.link_post and (_in_list_item(node) or _heads_news_list(node)):
         return False
     length = _measure(node)[0]
     if length == 0 or length > MAX_FURNITURE:
