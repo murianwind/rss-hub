@@ -1091,3 +1091,41 @@ def test_a_one_column_link_table_at_the_top_is_treated_as_a_menu():
     table = '<table><tr><td><a href="/1">1편</a></td></tr><tr><td><a href="/2">2편</a></td></tr></table>'
     html = page(f"<article>{table}<p>{'본문을 이루는 긴 문장입니다. ' * 30}</p></article>")
     assert "1편" not in extract_main_content(html, "https://blog.example.com/a")
+
+
+def naver(inner):
+    tail = f"<div class='se-component se-text'><p>{'본문을 이루는 긴 문장입니다. ' * 30}</p></div>"
+    html = page(f"<div class='se-main-container'>{inner}{tail}</div>")
+    return extract_main_content(html, "https://m.blog.naver.com/PostView.naver?blogId=a&logNo=1")
+
+
+def test_short_lines_at_the_top_of_a_naver_post_are_all_kept():
+    lines = "".join(
+        f"<p><span>{t}</span></p>" for t in ("제목: 지푸라기 왕관", "저자: 박상영", "그런데 웬걸.")
+    )
+    out = naver(f"<div class='se-component se-text'>{lines}</div>")
+    assert all(t in out for t in ("지푸라기 왕관", "저자: 박상영", "그런데 웬걸."))
+
+
+def test_a_naver_photo_with_a_linked_source_caption_is_kept():
+    photo = (
+        "<div class='se-component se-image'><a href='/v'><img src='https://img.example.com/p.jpg'></a>"
+        "<p><a href='/a'>© 감서,</a> <a href='/o'>출처 OGQ</a></p></div>"
+    )
+    out = naver(photo)
+    assert "p.jpg" in out and "출처 OGQ" in out
+
+
+def test_a_naver_link_preview_card_is_kept():
+    card = (
+        "<div class='se-component se-oglink'><a href='/x'><img src='https://img.example.com/t.jpg'></a>"
+        "<a href='/x'>조석래 회장 건강악화로 재입원</a></div>"
+    )
+    out = naver(card)
+    assert "t.jpg" in out and "재입원" in out
+
+
+def test_words_wrapped_in_spans_inside_a_lead_paragraph_are_kept():
+    lead = "<p><span>정보 취약계층의 디지털 격차 해소는 </span><span>필수 과제</span><span>가 되었습니다.</span></p>"
+    html = page(f"<article>{lead}<p>{'본문을 이루는 긴 문장입니다. ' * 30}</p></article>")
+    assert "필수 과제" in extract_main_content(html, "https://blog.example.com/a")

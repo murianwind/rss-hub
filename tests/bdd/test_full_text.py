@@ -15,7 +15,7 @@ from tests.fakes.wordpress_page import WP_BODY, WP_FOOTER
 from tests.keywords.browser import BROWSER
 from tests.keywords.page import body
 
-bind(globals(), "18_full_text.feature", [f"FTX-{n:02d}" for n in range(1, 33)])
+bind(globals(), "18_full_text.feature", [f"FTX-{n:02d}" for n in range(1, 34)])
 
 LINK = "https://blog.example.com/post/1"
 FULL = "원문 전체에만 있는 본문 문장입니다. " * 30
@@ -178,6 +178,21 @@ def _contents_table_article(world, ctx):
 @then("본문의 표에 목차 링크가 보인다")
 def _contents_link_shown(ctx):
     assert "1편</a>" in body(ctx.response.text)
+
+
+@given("앞머리가 짧은 줄들로 시작하는 네이버 블로그 글이 있다")
+def _naver_short_lines_article(world, ctx):
+    lines = "<p><span>제목: 지푸라기 왕관</span></p><p><span>저자: 박상영</span></p>"
+    world.fetcher.page(
+        LINK, f"<html><body><div class='se-main-container'>{lines}<p>{FULL}</p></div></body></html>"
+    )
+    ctx.article = world.article(link=LINK)
+
+
+@then("본문에 그 짧은 줄들이 모두 보인다")
+def _short_lines_shown(ctx):
+    text = body(ctx.response.text)
+    assert "지푸라기 왕관" in text and "저자: 박상영" in text
 
 
 @given("원문 페이지의 본문 중간에 유튜브 영상이 들어 있는 글이 있다")
