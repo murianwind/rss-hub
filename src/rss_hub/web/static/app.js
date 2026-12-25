@@ -589,6 +589,12 @@
       queued = false;
       var area = scrollBox.getBoundingClientRect();
       cardList.querySelectorAll("article.card.unread:not([data-keep])").forEach(function (card) {
+        var rect = card.getBoundingClientRect();
+        if (card.hasAttribute("data-skip")) {
+          // 위치를 되찾으며 건너뛴 글은 한 번 화면에 보인 뒤부터 다시 자동 읽음 대상이다
+          if (rect.bottom > area.top && rect.top < area.bottom) card.removeAttribute("data-skip");
+          return;
+        }
         if (card.getBoundingClientRect().bottom <= area.top) {
           setCardRead(card, true);
           waiting.add(card.getAttribute("data-id"));
@@ -960,7 +966,7 @@
   // 복원하며 건너뛰는 글은 사용자가 지나간 글이 아니므로 자동 읽음에서 뺀다(그 사이 들어온 새 글 등)
   function keepSkipped(limit) {
     cardList.querySelectorAll("article.card.unread").forEach(function (card) {
-      if (card.getBoundingClientRect().bottom <= limit) card.setAttribute("data-keep", "1");
+      if (card.getBoundingClientRect().bottom <= limit) card.setAttribute("data-skip", "1");
     });
   }
 
