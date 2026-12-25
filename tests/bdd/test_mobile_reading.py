@@ -323,3 +323,6 @@ def _list_position(world, ctx):
     assert '"back_forward"' in script and '"reload"' in script
     assert script.count('setItem("rsshub.return"') == 2  # 목록으로 버튼과 스와이프
     assert "return loadMore().then(seek);" in script
+    assert 'card.setAttribute("data-keep", "1");' in script  # 건너뛴 새 글은 읽음 처리하지 않는다
+    assert 'list.searchParams.delete("page");' in script  # 목록으로 버튼은 1쪽부터 찾는다
+    assert "document.addEventListener(name, stop, { once: true, passive: true });" in script

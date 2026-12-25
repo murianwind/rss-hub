@@ -957,14 +957,22 @@
     return !!target && listKey(target) === listKey(window.location.href);
   }
 
+  // 복원하며 건너뛰는 글은 사용자가 지나간 글이 아니므로 자동 읽음에서 뺀다(그 사이 들어온 새 글 등)
+  function keepSkipped(limit) {
+    cardList.querySelectorAll("article.card.unread").forEach(function (card) {
+      if (card.getBoundingClientRect().bottom <= limit) card.setAttribute("data-keep", "1");
+    });
+  }
+
   function restoreListPlace() {
     var back = cameBack();
     if (!back || !cardList || !scrollBox) return;
     var places = JSON.parse(window.sessionStorage.getItem(listKey(window.location.href)) || "[]");
     if (!places.length) return;
     var touched = false; // 기다리는 동안 손을 댔으면 화면을 옮기지 않는다
+    var stop = function () { touched = true; };
     ["wheel", "touchstart", "mousedown", "keydown"].forEach(function (name) {
-      scrollBox.addEventListener(name, function () { touched = true; }, { once: true, passive: true });
+      document.addEventListener(name, stop, { once: true, passive: true });
     });
     var pages = 0;
     var seek = function () {
@@ -972,8 +980,10 @@
       for (var i = 0; i < places.length; i += 1) {
         var card = cardList.querySelector('article.card[data-id="' + places[i][0] + '"]');
         if (!card) continue;
-        scrollBox.scrollTop +=
-          card.getBoundingClientRect().top - scrollBox.getBoundingClientRect().top - places[i][1];
+        var edge = scrollBox.getBoundingClientRect().top;
+        var move = card.getBoundingClientRect().top - edge - places[i][1];
+        keepSkipped(edge + move);
+        scrollBox.scrollTop += move;
         return;
       }
       if (!loadMore || !nextHref || pages >= MAX_SEEK_PAGES) return;
@@ -1479,6 +1489,10 @@ document.addEventListener(
   var back = swipeTarget ? swipeTarget.getAttribute("data-swipe-back") : backLink && backLink.getAttribute("href");
   if (backLink) {
     backLink.addEventListener("click", function () {
+      // 이어 붙인 글의 돌아갈 주소에는 쪽 번호가 있다. 1쪽부터 그려야 위쪽 글도 볼 수 있다
+      var list = new URL(backLink.href);
+      list.searchParams.delete("page");
+      backLink.setAttribute("href", list.pathname + list.search);
       window.sessionStorage.setItem("rsshub.return", backLink.getAttribute("href"));
     });
   }
