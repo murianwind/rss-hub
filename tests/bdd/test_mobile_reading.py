@@ -264,13 +264,19 @@ def _from_feed_list(world, ctx):
     ctx.article = world.article(world.f_news, title="뉴스 글")
 
 
-@then("스와이프로 돌아갈 곳은 전체 글 목록이고 스크립트가 그 주소로 이동한다")
-def _swipe_to_all(world, ctx):
-    response = world.get(f"/a/{ctx.article}?back=/reader/feed/{world.f_news}")
-    assert 'class="doc" data-swipe-back="/reader"' in response.text
+@then(
+    "스와이프로 돌아갈 곳은 목록으로 링크와 같은 사이트 목록이고 "
+    "스크립트는 1쪽부터 읽던 자리를 찾는다"
+)
+def _swipe_to_list(world, ctx):
+    feed_list = f"/reader/feed/{world.f_news}"
+    response = world.get(f"/a/{ctx.article}?back={feed_list}")
+    assert f'<a class="back" href="{feed_list}">' in response.text
+    assert "data-swipe-back" not in response.text
     script = world.get("/static/app.js").text
-    assert 'swipeTarget.getAttribute("data-swipe-back")' in script
-    assert "window.location.href = back;" in script
+    # 버튼과 스와이프가 같은 함수로 돌아갈 주소를 만든다(쪽 번호 제거, 돌아간다는 표시)
+    assert script.count("returnToList()") == 3  # 정의, 목록으로 버튼, 스와이프
+    assert "window.location.href = returnToList();" in script
 
 
 @then("사이트 이름 표시는 알약(타원)이 아니라 모서리가 둥근 사각형이다")
@@ -321,9 +327,9 @@ def _list_position(world, ctx):
     assert 'var LIST_KEY = "rsshub.list:";' in script
     assert 'url.searchParams.delete("page");' in script  # 쪽이 달라도 같은 목록이다
     assert '"back_forward"' in script and '"reload"' in script
-    assert script.count('setItem("rsshub.return"') == 2  # 목록으로 버튼과 스와이프
+    assert script.count('setItem("rsshub.return"') == 1  # returnToList 한 곳
     assert "return loadMore().then(seek);" in script
     assert 'card.setAttribute("data-skip", "1");' in script  # 건너뛴 새 글은 읽음 처리하지 않는다
     assert 'card.removeAttribute("data-skip");' in script  # 한 번 보인 뒤에는 다시 대상이다
-    assert 'list.searchParams.delete("page");' in script  # 목록으로 버튼은 1쪽부터 찾는다
+    assert 'list.searchParams.delete("page");' in script  # 버튼과 스와이프는 1쪽부터 찾는다
     assert "document.addEventListener(name, stop, { once: true, passive: true });" in script
