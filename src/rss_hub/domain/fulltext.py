@@ -59,7 +59,7 @@ _NEGATIVE_PART = re.compile(
     re.I,
 )
 _BODY_LAYOUT = re.compile(  # 본문과 옆단을 함께 담는 틀(그 안의 옆단 이름은 빼고)
-    r"sidebar[-_]layout(?!.*(?:sidebar|aside|widget))", re.I
+    r"sidebar[-_]layout(?!(?:(?!--).)*(?:sidebar|aside|widget))", re.I
 )
 _STRUCTURAL = frozenset({"body", "main", "article"})
 

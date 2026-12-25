@@ -1223,3 +1223,10 @@ def test_extra_boxes_inside_a_blogger_wrapper_are_still_left_out(name):
     box = f'<div class="{name}"><p><a href="/1">Older extra box words</a></p><p><a href="/2">Newer one</a></p></div>'
     html = page(f"<div class='widget Blog'><p>{body_text}</p>{box}</div>")
     assert "extra box words" not in extract_main_content(html, "https://a.com/x")
+
+
+def test_a_layout_modifier_that_mentions_a_sidebar_does_not_drop_the_body():
+    body_text = "This is the long body sentence of the post. " * 20
+    wrapper = "sidebar-layout sidebar-layout--with-sidebar"
+    html = page(f'<div class="{wrapper}"><div class="post-body"><p>{body_text}</p></div></div>')
+    assert "long body sentence" in (extract_main_content(html, "https://a.com/x") or "")
