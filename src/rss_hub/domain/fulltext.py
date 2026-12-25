@@ -8,9 +8,11 @@
 """
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from html import escape
 from html.parser import HTMLParser
+from itertools import islice
 from urllib.parse import urljoin, urlsplit
 
 from rss_hub.domain.link_cards import card_link, is_link_card
@@ -566,7 +568,8 @@ def _is_news_list(node: _Node) -> bool:
 
 def _is_dropped_block(node: _Node, walk: "_Walk") -> bool:
     """메뉴처럼 버리는 덩어리인가. 링크 모음 글에서는 기사 제목 목록이 곧 본문이다."""
-    return _is_noise_block(node) and not (walk.link_post and _is_news_list(node))
+    noise = _is_noise_list(node) or _is_link_row(node) or _is_tail_address(node, walk)
+    return noise and not (walk.link_post and _is_news_list(node))
 
 
 def _is_link_row(node: _Node) -> bool:
@@ -588,10 +591,6 @@ def _is_bare_url(node: _Node) -> bool:
         and _anchor_count(node) == 1
         and bool(_BARE_URL.match(_own_text(node, 301)))
     )
-
-
-def _is_noise_block(node: _Node) -> bool:
-    return _is_noise_list(node) or _is_link_row(node) or _is_bare_url(node)
 
 
 def _sentence_like(text: str) -> bool:
@@ -763,20 +762,43 @@ def _position(walk: _Walk) -> int:
     return walk.text + walk.skipped
 
 
-def _body_follows(node: _Node, walk: _Walk) -> bool:
-    """node 뒤에 링크가 아닌 본문이 MIN_BODY_AFTER자 이상 더 이어지는가(글 중간에 낀 안내인가)."""
+def _following(node: _Node, walk: _Walk) -> Iterator[_Node | str]:
+    """본문 덩어리 안에서 node 뒤에 오는 덩어리들(바깥 요소의 뒤쪽 형제까지)."""
     current = node
     while current is not walk.top and current.parent is not None:
         siblings = current.parent.children
-        later = siblings[siblings.index(current) + 1 :]
-        for sibling in later:
-            if isinstance(sibling, str) or sibling.dropped:
-                continue
-            text, links, _ = _measure(sibling)
-            if text - links >= MIN_BODY_AFTER and links * 5 <= text:
-                return True
+        yield from islice(siblings, siblings.index(current) + 1, None)
         current = current.parent
+
+
+def _body_follows(node: _Node, walk: _Walk) -> bool:
+    """node 뒤에 링크가 아닌 본문이 MIN_BODY_AFTER자 이상인 덩어리가 있는가(중간의 안내인가)."""
+    for later in _following(node, walk):
+        if isinstance(later, str) or later.dropped:
+            continue
+        text, links, _ = _measure(later)
+        if text - links >= MIN_BODY_AFTER and links * 5 <= text:
+            return True
     return False
+
+
+def _prose_follows(node: _Node, walk: _Walk) -> bool:
+    """node 뒤의 덩어리들에 링크가 아닌 글이 모두 합쳐 MIN_BODY_AFTER자 이상 있는가."""
+    total = 0
+    for later in _following(node, walk):
+        if isinstance(later, str):
+            total += len(later.strip())
+        elif not later.dropped:
+            text, links, _ = _measure(later)
+            total += text - links
+        if total >= MIN_BODY_AFTER:
+            return True
+    return False
+
+
+def _is_tail_address(node: _Node, walk: _Walk) -> bool:
+    """뒤에 본문이 더 없는 주소 줄인가. 본문이 이어지면 소개하는 대상의 주소라서 글의 일부다."""
+    return _is_bare_url(node) and not _prose_follows(node, walk)
 
 
 def _skip_block(node: _Node, walk: _Walk) -> bool:
@@ -860,7 +882,7 @@ def _promo_tail_start(node: _Node, walk: _Walk) -> int | None:
     for index, child in enumerate(node.children):
         if isinstance(child, str):
             passed += len(child.strip())
-        elif _is_bare_url(child) and passed >= PROMO_ZONE * walk.total:
+        elif passed >= PROMO_ZONE * walk.total and _is_tail_address(child, walk):
             return _promo_lead_start(node.children, index)
         else:
             passed += _measure(child)[0]
