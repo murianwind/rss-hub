@@ -337,6 +337,19 @@ def test_a_lazy_image_in_a_feed_body_gets_its_real_address():
     assert 'src="https://blog.example.com/real.png"' in clean(html)
 
 
+def test_the_lazy_load_address_replaces_a_blurred_placeholder():
+    html = (
+        '<img src="https://cdn.example.com/a.png?type=w80_blur" '
+        'data-lazy-src="https://cdn.example.com/a.png?type=w966">'
+    )
+    assert 'src="https://cdn.example.com/a.png?type=w966"' in clean(html)
+
+
+def test_an_empty_or_inline_lazy_load_address_keeps_the_picture_in_src():
+    html = '<img src="https://cdn.example.com/a.png" data-lazy-src="data:image/gif;base64,R0">'
+    assert 'src="https://cdn.example.com/a.png"' in clean(html)
+
+
 @pytest.mark.parametrize(
     "extra",
     ['data-id="12"', 'data-link="https://x.example.com/page"', 'data-srcset="a.png 1x, b.png 2x"'],

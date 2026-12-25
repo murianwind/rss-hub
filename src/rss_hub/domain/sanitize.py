@@ -38,7 +38,7 @@ DROP_WITH_CONTENT = frozenset(
 )
 HEADING = {"h1": "h3", "h2": "h3", "h3": "h4", "h4": "h5", "h5": "h6", "h6": "h6"}
 SPAN_ATTRS = frozenset({"colspan", "rowspan"})
-_LAZY_NAMES = ("data-src", "data-lazy-src", "data-original", "data-breeze")
+_LAZY_NAMES = ("data-src", "data-original", "data-breeze")
 _IMAGE_ADDRESS = re.compile(r"^(?:https?:)?/{1,2}\S+\.(?:jpe?g|png|gif|webp|avif)(?:\?\S*)?$", re.I)
 _EMOJI_IMAGE = "s.w.org/images/core/emoji/"
 _ALIGNMENTS = ("alignleft", "alignright", "aligncenter")
@@ -61,14 +61,23 @@ def _safe_url(raw: str, base_url: str) -> str | None:
     return url if len(url) <= MAX_URL_LENGTH else None
 
 
-def image_address(attrs: dict[str, str]) -> str:
-    """이미지의 실제 주소. 늦게 불러오는 그림은 src가 비었거나 data:이고 data-* 속성에 주소가 있다.
+def _is_inline(address: str) -> bool:
+    return address.lower().startswith("data:")
 
-    속성 이름은 도구마다 달라서(data-src, data-breeze 등) 알려진 이름을 먼저 보고,
-    그다음 그림 파일 주소 하나가 든 data-* 속성을 찾는다.
+
+def image_address(attrs: dict[str, str]) -> str:
+    """이미지의 실제 주소. 늦게 불러오는 그림은 data-* 속성에 주소가 있다.
+
+    data-lazy-src는 늦은 로딩 도구가 원래 주소를 두는 자리라, src에 흐린 임시 그림이 있어도
+    (네이버 블로그) 이것을 쓴다. 그 밖의 속성은 src가 비었거나 data:일 때만 본다. 속성 이름은
+    도구마다 달라서(data-src, data-breeze 등) 알려진 이름을 먼저 보고, 그다음 그림 파일 주소
+    하나가 든 data-* 속성을 찾는다.
     """
+    lazy = attrs.get("data-lazy-src", "")
+    if lazy and not _is_inline(lazy):
+        return lazy
     src = attrs.get("src", "")
-    if src and not src.lower().startswith("data:"):
+    if src and not _is_inline(src):
         return src
     for name in _LAZY_NAMES:
         if attrs.get(name):
