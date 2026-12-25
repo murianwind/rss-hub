@@ -746,7 +746,7 @@ class _Walk:
         self.skipped = 0  # 건너뛴 글자 수(글에서 지나온 위치를 셀 때 낸 글자와 함께 센다)
         self.top: _Node | None = None  # 본문으로 고른 덩어리(뒤에 본문이 더 있는지 볼 때의 한계)
         self.after: dict[int, dict[int, int]] = {}  # 부모별로 센 자식 뒤의 글자 수
-        self.described: int | None = None  # 설명이 뒤따르는 주소 줄의 수
+        self.listed: int | None = None  # 설명이 뒤따르는 주소 줄의 수
         self.short_cards = False  # 참이면 링크 카드를 제목 링크 한 줄로 낸다(마지막 출력)
         self.cards = False  # 낸 덩어리에 링크 카드가 있었는가
         self.link_post = False  # 고른 덩어리의 글자가 대부분 링크인가(뉴스 모음 글)
@@ -784,19 +784,20 @@ def _body_follows(node: _Node, walk: _Walk) -> bool:
     return False
 
 
-def _add_prose(node: _Node | str, after: int) -> int:
+def _add_prose(node: _Node | str, after: int, walk: _Walk) -> int:
     """뒤쪽 글자 수(after) 앞에 node의 링크 아닌 글자 수를 더한다. 끝 안내부터 뒤는 세지 않는다."""
     if isinstance(node, str):
         return after + len(node.strip())
-    if node.dropped:
+    if node.dropped or node.tag == "a":
         return after
     own = _own_text(node, 401)
     if len(own) <= 60 and _is_marker(own):
-        return 0
+        return after if _body_follows(node, walk) else 0  # 글 중간의 관련 글 상자는 건너뛴다
     if len(own) <= 400 and _PROMO.match(own):
         return after
-    text, links, _ = _measure(node)
-    return after + text - links
+    for child in reversed(node.children):
+        after = _add_prose(child, after, walk)
+    return after
 
 
 def _prose_after(node: _Node, walk: _Walk) -> int:
@@ -811,7 +812,7 @@ def _prose_after(node: _Node, walk: _Walk) -> int:
         for child in reversed(parent.children):
             if not isinstance(child, str):
                 counts[id(child)] = running
-            running = _add_prose(child, running)
+            running = _add_prose(child, running, walk)
     return counts[id(node)]
 
 
@@ -823,7 +824,7 @@ def _line_of(node: _Node, walk: _Walk) -> _Node:
 
 
 def _is_described(line: _Node) -> bool:
-    """바로 다음 덩어리가 링크 없는 설명 문장인가."""
+    """바로 다음 덩어리가 설명 문장인가(링크가 절반을 넘지 않는다)."""
     if line.parent is None:
         return False
     siblings = line.parent.children
@@ -833,35 +834,53 @@ def _is_described(line: _Node) -> bool:
         text, links, _ = _measure(later)
         if text:
             own = _own_text(later, 401)
-            return not links and not _PROMO.match(own) and _sentence_like(own)
+            return links * 2 < text and not _PROMO.match(own) and _sentence_like(own)
     return False
 
 
-def _described_addresses(walk: _Walk) -> int:
-    """본문 덩어리에서 설명이 뒤따르는 주소 줄의 수(한 번만 센다)."""
-    if walk.described is None:
-        walk.described = 0
+def _is_named(line: _Node) -> bool:
+    """바로 앞 덩어리가 이름 줄(링크 없는 짧은 제목)인가."""
+    if line.parent is None:
+        return False
+    siblings = line.parent.children
+    for earlier in reversed(siblings[: siblings.index(line)]):
+        if isinstance(earlier, str):
+            text, links, own = len(earlier.strip()), 0, earlier.strip()
+        else:
+            text, links, _ = _measure(earlier)
+            own = _own_text(earlier, 61)
+        if text:
+            return not links and len(own) <= 60 and not _sentence_like(own)
+    return False
+
+
+def _listed_addresses(walk: _Walk) -> int:
+    """본문 덩어리에서 「이름 줄, 주소 줄, 설명」 모양을 갖춘 주소의 수(한 번만 센다)."""
+    if walk.listed is None:
+        walk.listed = 0
         pending = [walk.top] if walk.top is not None else []
         while pending:
             node = pending.pop()
             if _is_bare_url(node):
-                walk.described += _is_described(_line_of(node, walk))
+                line = _line_of(node, walk)
+                walk.listed += _is_named(line) and _is_described(line)
             else:
                 pending.extend(c for c in node.children if not isinstance(c, str))
-    return walk.described
+    return walk.listed
 
 
 def _is_tail_address(node: _Node, walk: _Walk) -> bool:
     """글 끝의 홍보 주소 줄인가.
 
-    뒤에 본문이 MIN_BODY_AFTER자 이상 이어지거나, 주소마다 설명을 붙인 소개 글의 주소면 아니다.
+    뒤에 본문이 MIN_BODY_AFTER자 이상 이어지거나, 주소를 나열해 소개하는 글의 설명 붙은 주소면
+    아니다.
     """
     if not _is_bare_url(node):
         return False
     line = _line_of(node, walk)
     if _prose_after(line, walk) >= MIN_BODY_AFTER:
         return False
-    return not (_is_described(line) and _described_addresses(walk) >= 2)
+    return not (_is_described(line) and _listed_addresses(walk) >= 2)
 
 
 def _skip_block(node: _Node, walk: _Walk) -> bool:
@@ -922,15 +941,28 @@ def _is_repeat(node: _Node, walk: _Walk) -> bool:
     return False
 
 
-def _promo_lead_start(children: list[_Node | str], url_index: int) -> int | None:
+def _past_description(children: list[_Node | str], url_index: int) -> int:
+    """주소 줄(url_index)과 그 설명 덩어리를 지난 자리."""
+    for index in range(url_index + 1, len(children)):
+        child = children[index]
+        if child.strip() if isinstance(child, str) else _measure(child)[0]:
+            return index + 1
+    return url_index + 1
+
+
+def _promo_lead_start(children: list[_Node | str], url_index: int, walk: _Walk) -> int | None:
     """글 끝의 주소 줄(url_index) 바로 앞에서 홍보로 함께 뺄 덩어리들이 시작하는 자리.
 
     주소 줄 앞에는 이미지, 책 소개 줄 같은 짧은 덩어리가 이어지는 일이 많다. 긴 본문 문단을
     만날 때까지(덩어리마다 MAX_PROMO_BLOCK자, 전체 MAX_PROMO_LEAD자 안에서) 거슬러 올라간다.
+    남기기로 한 주소 줄을 만나면 거기서 멈춘다.
     처음부터 끝까지 짧은 덩어리뿐이면 본문이 통째로 사라지므로 아무것도 빼지 않는다."""
     budget, start = MAX_PROMO_LEAD, url_index
     for index in range(url_index - 1, -1, -1):
         child = children[index]
+        if not isinstance(child, str) and _is_bare_url(child) and not _is_tail_address(child, walk):
+            start = min(_past_description(children, index), url_index)  # 남기는 주소까지는 본문
+            break
         length = len(child.strip()) if isinstance(child, str) else _measure(child)[0]
         if length > MAX_PROMO_BLOCK or length > budget:
             break
@@ -946,7 +978,7 @@ def _promo_tail_start(node: _Node, walk: _Walk) -> int | None:
         if isinstance(child, str):
             passed += len(child.strip())
         elif passed >= PROMO_ZONE * walk.total and _is_tail_address(child, walk):
-            return _promo_lead_start(node.children, index)
+            return _promo_lead_start(node.children, index, walk)
         else:
             passed += _measure(child)[0]
     return None

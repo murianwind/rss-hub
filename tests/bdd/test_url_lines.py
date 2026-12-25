@@ -8,7 +8,7 @@ from pytest_bdd import given, parsers, then, when
 from rss_hub.domain.fulltext import extract_main_content
 from tests.bdd.binding import bind
 
-bind(globals(), "41_url_lines.feature", [f"URL-{n:02d}" for n in range(1, 5)])
+bind(globals(), "41_url_lines.feature", [f"URL-{n:02d}" for n in range(1, 9)])
 
 TOOLS = ("Superpowers", "gstack", "Ouroboros", "DESIGN.md", "Planner")
 
@@ -98,3 +98,57 @@ def _promo_then_related(ctx):
         f"<p>{n}번 다른 기사의 요약문입니다. " * 5 + "</p>" for n in range(5)
     )
     ctx.html = _page(INTRO * 2 + promo + related)
+
+
+@given(parsers.parse("마지막 도구의 설명이 {kind} 도구 목록 글이 있다"))
+def _odd_last_description(ctx, kind):
+    tools = "".join(f"<h4>{n}</h4>{_line(_address(n))}{_prose(n)}" for n in TOOLS[:-1])
+    last = f"<h4>{TOOLS[-1]}</h4>{_line(_address(TOOLS[-1]))}"
+    if kind == "링크를 담은":
+        last += "<p>자세한 내용은 <a href='https://docs.example.com/'>문서</a>를 참고하세요.</p>"
+    else:
+        last += "<p>계획 도구</p>"
+    ctx.html = _page(INTRO + tools + last)
+
+
+@then("마지막을 뺀 도구의 이름, 주소, 설명이 남는다")
+def _earlier_tools_kept(ctx):
+    for name in TOOLS[:-1]:
+        assert f">{name}</h" in ctx.out, name
+        assert f'href="{_address(name)}"' in ctx.out, name
+        assert f"{name} 도구가 하는 일" in ctx.out, name
+
+
+@given("중간에 설명 붙은 참고 주소가 있고 상품 주소와 홍보 문장으로 끝나는 글이 있다")
+def _reference_then_promo(ctx):
+    reference = _line("https://ref.example.com/a") + "<p>이 주소는 참고한 자료입니다.</p>"
+    promo = _line("https://shop.example.com/book") + "<p>이 책은 서점에서 살 수 있습니다.</p>"
+    ctx.html = _page(INTRO + reference + INTRO.replace("도입", "본론") + promo)
+
+
+@then("상품 주소는 남지 않는다")
+def _shop_removed(ctx):
+    assert "본론 문단" in ctx.out
+    assert "shop.example.com" not in ctx.out, ctx.out[-600:]
+
+
+@given('상품 주소 줄 뒤에 상자에 담긴 "관련 글"과 요약문이 있는 글이 있다')
+def _promo_then_boxed_related(ctx):
+    promo = "<p>➯ 저자의 책 소개 줄입니다</p>" + _line("https://shop.example.com/book")
+    related = "".join(f"<p>{n}번 다른 기사의 요약문입니다. " * 5 + "</p>" for n in range(5))
+    ctx.html = _page(INTRO * 2 + promo + f"<div><p>관련 글</p>{related}</div>")
+
+
+@given("주소 줄 뒤에 짧은 설명과 관련 글 상자와 긴 본문이 있는 글이 있다")
+def _mid_related_box(ctx):
+    intro = "".join(
+        f"<p>{n}번째 도입 문단에서 배경을 길게 설명합니다. " * 4 + "</p>" for n in range(36)
+    )
+    middle = _line(_address("gstack")) + "<p>이 도구의 저장소 주소입니다.</p>"
+    middle += "<div><p>관련 글</p></div>"
+    ctx.html = _page(intro + middle + "<p>" + "이어지는 긴 본문 문장입니다. " * 25 + "</p>")
+
+
+@then("긴 본문이 남는다")
+def _long_body_kept(ctx):
+    assert "이어지는 긴 본문" in ctx.out, ctx.out[-600:]
