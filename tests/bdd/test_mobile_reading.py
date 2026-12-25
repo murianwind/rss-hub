@@ -13,7 +13,7 @@ from tests.bdd.binding import bind
 from tests.fakes.delivery_env import DeliveryEnv
 from tests.keywords.browser import BROWSER
 
-bind(globals(), "31_mobile_reading.feature", [f"MOB-{n:02d}" for n in range(1, 22)])
+bind(globals(), "31_mobile_reading.feature", [f"MOB-{n:02d}" for n in range(1, 23)])
 
 APP_JS = Path("src/rss_hub/web/static/app.js")
 
@@ -313,3 +313,17 @@ def _home_link(world, ctx):
     assert '<a class="mobile-home" href="/reader"><b>RSS Hub</b></a>' in bar
     css = world.get("/static/app.css").text
     assert ".mobile-home { color: inherit; text-decoration: none; }" in css
+
+
+@then("스크립트는 목록마다 보이던 글을 기억하고 돌아올 때 다음 쪽까지 불러 그 자리로 간다")
+def _list_position(world, ctx):
+    script = APP_JS.read_text(encoding="utf-8")
+    assert 'var LIST_KEY = "rsshub.list:";' in script
+    assert 'url.searchParams.delete("page");' in script  # 쪽이 달라도 같은 목록이다
+    assert '"back_forward"' in script and '"reload"' in script
+    assert script.count('setItem("rsshub.return"') == 2  # 목록으로 버튼과 스와이프
+    assert "return loadMore().then(seek);" in script
+    assert 'card.setAttribute("data-skip", "1");' in script  # 건너뛴 새 글은 읽음 처리하지 않는다
+    assert 'card.removeAttribute("data-skip");' in script  # 한 번 보인 뒤에는 다시 대상이다
+    assert 'list.searchParams.delete("page");' in script  # 목록으로 버튼은 1쪽부터 찾는다
+    assert "document.addEventListener(name, stop, { once: true, passive: true });" in script

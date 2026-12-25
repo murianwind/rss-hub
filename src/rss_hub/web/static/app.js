@@ -589,6 +589,12 @@
       queued = false;
       var area = scrollBox.getBoundingClientRect();
       cardList.querySelectorAll("article.card.unread:not([data-keep])").forEach(function (card) {
+        var rect = card.getBoundingClientRect();
+        if (card.hasAttribute("data-skip")) {
+          // 위치를 되찾으며 건너뛴 글은 한 번 화면에 보인 뒤부터 다시 자동 읽음 대상이다
+          if (rect.bottom > area.top && rect.top < area.bottom) card.removeAttribute("data-skip");
+          return;
+        }
         if (card.getBoundingClientRect().bottom <= area.top) {
           setCardRead(card, true);
           waiting.add(card.getAttribute("data-id"));
@@ -621,6 +627,7 @@
   if (pagerBox && moreLink && scrollBox && "IntersectionObserver" in window) {
     var nextHref = moreLink.getAttribute("href");
     var loading = false;
+    var pending = null; // 진행 중인 이어 붙이기(위치를 되찾을 때 끝나기를 기다린다)
     pagerBox.classList.add("auto"); // 스크립트가 있으면 다음 버튼 대신 자동으로 이어 붙인다
     var watcher = new IntersectionObserver(
       function (entries) {
@@ -629,10 +636,10 @@
       { root: scrollBox, rootMargin: "800px" }
     );
     var loadMore = function () {
-      if (loading || !nextHref) return;
+      if (loading || !nextHref) return pending;
       loading = true;
       pagerBox.classList.add("loading");
-      fetch(nextHref, { credentials: "same-origin" })
+      pending = fetch(nextHref, { credentials: "same-origin" })
         .then(function (response) {
           if (!response.ok) throw new Error(String(response.status));
           return response.text();
@@ -662,6 +669,7 @@
             watcher.observe(pagerBox); // 아직 끝이 보이면 한 쪽 더
           }
         });
+      return pending;
     };
     watcher.observe(pagerBox);
   }
@@ -920,9 +928,85 @@
     }
   }
 
+  // ---------- 목록에서 읽던 자리: 글을 보고 돌아오면 보이던 글을 같은 높이에 놓는다 ----------
+  var LIST_KEY = "rsshub.list:";
+  var MAX_SEEK_PAGES = 20; // 읽던 글을 찾으려고 이어 붙이는 쪽의 상한
+  var clickedCard = null;
+
+  function listKey(href) {
+    var url = new URL(href, window.location.href);
+    url.searchParams.delete("page");
+    url.searchParams.delete("toast");
+    return LIST_KEY + url.pathname + url.search;
+  }
+
+  function saveListPlace() {
+    if (!cardList || !scrollBox) return;
+    var area = scrollBox.getBoundingClientRect();
+    var places = [];
+    cardList.querySelectorAll("article.card").forEach(function (card) {
+      var rect = card.getBoundingClientRect();
+      if (rect.bottom <= area.top || rect.top >= area.bottom) return;
+      var place = [card.getAttribute("data-id"), rect.top - area.top];
+      if (card === clickedCard) places.unshift(place);
+      else places.push(place);
+    });
+    window.sessionStorage.setItem(listKey(window.location.href), JSON.stringify(places));
+  }
+
+  function cameBack() {
+    var target = window.sessionStorage.getItem("rsshub.return");
+    window.sessionStorage.removeItem("rsshub.return");
+    var entry = window.performance.getEntriesByType("navigation")[0];
+    var type = entry ? entry.type : "";
+    if (type === "back_forward" || type === "reload") return true;
+    return !!target && listKey(target) === listKey(window.location.href);
+  }
+
+  // 복원하며 건너뛰는 글은 사용자가 지나간 글이 아니므로 자동 읽음에서 뺀다(그 사이 들어온 새 글 등)
+  function keepSkipped(limit) {
+    cardList.querySelectorAll("article.card.unread").forEach(function (card) {
+      if (card.getBoundingClientRect().bottom <= limit) card.setAttribute("data-skip", "1");
+    });
+  }
+
+  function restoreListPlace() {
+    var back = cameBack();
+    if (!back || !cardList || !scrollBox) return;
+    var places = JSON.parse(window.sessionStorage.getItem(listKey(window.location.href)) || "[]");
+    if (!places.length) return;
+    var touched = false; // 기다리는 동안 손을 댔으면 화면을 옮기지 않는다
+    var stop = function () { touched = true; };
+    ["wheel", "touchstart", "mousedown", "keydown"].forEach(function (name) {
+      document.addEventListener(name, stop, { once: true, passive: true });
+    });
+    var pages = 0;
+    var seek = function () {
+      if (touched) return;
+      for (var i = 0; i < places.length; i += 1) {
+        var card = cardList.querySelector('article.card[data-id="' + places[i][0] + '"]');
+        if (!card) continue;
+        var edge = scrollBox.getBoundingClientRect().top;
+        var move = card.getBoundingClientRect().top - edge - places[i][1];
+        keepSkipped(edge + move);
+        scrollBox.scrollTop += move;
+        return;
+      }
+      if (!loadMore || !nextHref || pages >= MAX_SEEK_PAGES) return;
+      pages += 1;
+      return loadMore().then(seek);
+    };
+    seek();
+  }
+
+  document.addEventListener("click", function (event) {
+    clickedCard = event.target.closest("article.card");
+  });
   window.addEventListener("pagehide", saveUi);
+  window.addEventListener("pagehide", saveListPlace);
   document.addEventListener("submit", saveUi);
   restoreUi();
+  restoreListPlace();
   LISTS.forEach(function (id) {
     var body = listBody(id);
     if (body) showCurrent(body);
@@ -1409,6 +1493,15 @@ document.addEventListener(
   var swipeTarget = document.querySelector("[data-swipe-back]");
   var backLink = document.querySelector("a.back");
   var back = swipeTarget ? swipeTarget.getAttribute("data-swipe-back") : backLink && backLink.getAttribute("href");
+  if (backLink) {
+    backLink.addEventListener("click", function () {
+      // 이어 붙인 글의 돌아갈 주소에는 쪽 번호가 있다. 1쪽부터 그려야 위쪽 글도 볼 수 있다
+      var list = new URL(backLink.href);
+      list.searchParams.delete("page");
+      backLink.setAttribute("href", list.pathname + list.search);
+      window.sessionStorage.setItem("rsshub.return", backLink.getAttribute("href"));
+    });
+  }
   var start = null;
   document.addEventListener(
     "touchstart",
@@ -1431,6 +1524,7 @@ document.addEventListener(
       var dy = Math.abs(touch.clientY - start.y);
       start = null;
       if (dx >= EDGE_SWIPE.distance && dy <= dx * EDGE_SWIPE.slope) {
+        window.sessionStorage.setItem("rsshub.return", back);
         window.location.href = back;
       }
     },
