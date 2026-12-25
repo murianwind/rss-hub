@@ -15,7 +15,7 @@ from tests.fakes.wordpress_page import WP_BODY, WP_FOOTER
 from tests.keywords.browser import BROWSER
 from tests.keywords.page import body
 
-bind(globals(), "18_full_text.feature", [f"FTX-{n:02d}" for n in range(1, 34)])
+bind(globals(), "18_full_text.feature", [f"FTX-{n:02d}" for n in range(1, 35)])
 
 LINK = "https://blog.example.com/post/1"
 FULL = "원문 전체에만 있는 본문 문장입니다. " * 30
@@ -193,6 +193,20 @@ def _naver_short_lines_article(world, ctx):
 def _short_lines_shown(ctx):
     text = body(ctx.response.text)
     assert "지푸라기 왕관" in text and "저자: 박상영" in text
+
+
+@given('원문 페이지의 본문이 "widget Blog" 틀 안에 있는 글이 있다')
+def _blogger_article(world, ctx):
+    wrapped = (
+        f"<div class='widget Blog' id='Blog1'><div class='post-body'><p>{FULL}</p></div></div>"
+    )
+    world.fetcher.page(LINK, f"<html><body>{wrapped}</body></html>")
+    ctx.article = world.article(link=LINK)
+
+
+@then("본문에 틀 안의 글이 보인다")
+def _wrapped_text_shown(ctx):
+    assert FULL[:30] in body(ctx.response.text)
 
 
 @given("원문 페이지의 본문 중간에 유튜브 영상이 들어 있는 글이 있다")

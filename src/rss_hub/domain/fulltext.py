@@ -47,7 +47,7 @@ _NEGATIVE_TOKEN = re.compile(
     r"advert\w*|ads?|breadcrumbs?|pagination|recommend\w*|subscribe|newsletter|cookie\w*|"
     r"popup|modal|"
     r"menu|nav\w*|footer|crumbs|notice|dropdown|reading[-_]list|events?|recorded|aside|"
-    r"excerpt|post-excerpt)([-_].*)?$",
+    r"excerpt|post-excerpt|post-footer)([-_].*)?$",
     re.I,
 )
 # 이름 안에 이 낱말이 들어 있으면 잡음으로 본다(예: typo-sofia-eyebrow-2, post-meta)
@@ -57,6 +57,9 @@ _NEGATIVE_PART = re.compile(
     r"ai-?summary|ai-?box|audio-?player|[-_]tts\b|related-(?:content|articles?|posts?|stories|links)|"
     r"[-_]tout\b",
     re.I,
+)
+_BODY_LAYOUT = re.compile(  # 본문과 옆단을 함께 담는 틀(그 안의 옆단 이름은 빼고)
+    r"sidebar[-_]layout(?!(?:(?!--).)*(?:sidebar|aside|widget))", re.I
 )
 _STRUCTURAL = frozenset({"body", "main", "article"})
 
@@ -78,7 +81,13 @@ _POSITIVE = re.compile(r"article|post|entry|content|story|text|body|main", re.I)
 
 def _is_negative(attrs: dict[str, str]) -> bool:
     tokens = f"{attrs.get('class', '')} {attrs.get('id', '')}".split()
-    return any(_NEGATIVE_TOKEN.match(token) or _NEGATIVE_PART.search(token) for token in tokens)
+    if "Blog" in tokens:  # Blogger는 본문 상자 이름이 "widget Blog"다
+        tokens = [token for token in tokens if token != "widget"]
+    return any(
+        (_NEGATIVE_TOKEN.match(token) and not _BODY_LAYOUT.match(token))
+        or _NEGATIVE_PART.search(token)
+        for token in tokens
+    )
 
 
 class _Node:
