@@ -71,7 +71,8 @@ def image_address(attrs: dict[str, str]) -> str:
     하나가 든 data-* 속성을 찾는다.
     """
     lazy = attrs.get("data-lazy-src", "")
-    if _safe_url(lazy, _ANY_PAGE):  # about:blank처럼 쓸 수 없는 값이 멀쩡한 src를 밀어내지 않게
+    # 화면에 낼 수 없는 값(about:blank, http 주소)이 멀쩡한 src를 밀어내지 않게 https만 쓴다
+    if (_safe_url(lazy, _ANY_PAGE) or "").startswith("https://"):
         return lazy
     src = attrs.get("src", "")
     if src and not src.lower().startswith("data:"):

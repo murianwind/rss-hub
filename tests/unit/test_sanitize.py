@@ -346,7 +346,15 @@ def test_the_lazy_load_address_replaces_a_blurred_placeholder():
 
 
 @pytest.mark.parametrize(
-    "lazy", ["", "   ", "about:blank", "data:image/gif;base64,R0", " data:image/gif;base64,R0"]
+    "lazy",
+    [
+        "",
+        "   ",
+        "about:blank",
+        "data:image/gif;base64,R0",
+        " data:image/gif;base64,R0",
+        "http://cdn.example.com/b.png",
+    ],
 )
 def test_an_unusable_lazy_load_address_keeps_the_picture_in_src(lazy):
     html = f'<img src="https://cdn.example.com/a.png" data-lazy-src="{lazy}">'
