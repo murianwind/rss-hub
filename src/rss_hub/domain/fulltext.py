@@ -82,7 +82,7 @@ def _is_negative(attrs: dict[str, str]) -> bool:
 
 
 class _Node:
-    __slots__ = ("attrs", "children", "dropped", "metrics", "parent", "tag")
+    __slots__ = ("attrs", "authored", "children", "dropped", "metrics", "parent", "tag")
 
     def __init__(self, tag: str, attrs: dict[str, str], parent: "_Node | None") -> None:
         self.tag = tag
@@ -90,7 +90,12 @@ class _Node:
         self.parent = parent
         self.children: list[_Node | str] = []
         self.metrics: tuple[int, int, int] | None = None  # (글자 수, 링크 글자 수, 문단 수)
-        self.dropped = tag in _DROP or (tag not in _STRUCTURAL and _is_negative(attrs))
+        # 작성자의 글만 담는 영역(과 그 안)인가. 노드마다 한 번만 정한다(조상을 거듭 훑지 않는다)
+        self.authored: bool = (parent is not None and parent.authored) or (
+            _AUTHORED_CLASS in attrs.get("class", "").split()
+        )
+        named_noise = tag not in _STRUCTURAL and not self.authored and _is_negative(attrs)
+        self.dropped = tag in _DROP or named_noise
 
 
 class _Builder(HTMLParser):
@@ -190,19 +195,6 @@ def _nearest_candidates(node: _Node) -> list[_Node]:
     return found
 
 
-def _authored_root(node: _Node) -> _Node | None:
-    """편집기가 작성자의 글만 담는 덩어리(네이버 블로그의 본문). node가 그 안에 없으면 None.
-
-    이 안의 짧은 줄, 출처가 달린 사진, 링크 미리보기는 모두 글의 일부라 군더더기로 보지 않는다.
-    """
-    current: _Node | None = node
-    while current is not None:
-        if _AUTHORED_CLASS in current.attrs.get("class", "").split():
-            return current
-        current = current.parent
-    return None
-
-
 def _best(root: _Node) -> _Node | None:
     found: list[_Node] = []
     _candidates(root, found)
@@ -217,7 +209,9 @@ def _best(root: _Node) -> _Node | None:
         deeper = [(_raw(c), c) for c in _nearest_candidates(best)]
         deeper = [item for item in deeper if item[0] >= 0.85 * raw]
         if not deeper:
-            return _authored_root(best) or best  # 작성 영역은 일부만 고르지 않는다
+            while best.parent is not None and best.parent.authored:
+                best = best.parent  # 작성 영역은 일부만 고르지 않는다
+            return best
         deeper.sort(key=lambda item: -item[0])
         best = deeper[0][1]
 
@@ -451,6 +445,24 @@ def _has_media(node: _Node) -> bool:
     return False
 
 
+def _in_paragraph(node: _Node) -> bool:
+    """문단 안의 span, a 등인가. 남는 문단의 글이므로 따로 버리지 않는다."""
+    outer: _Node | None = node
+    while outer is not None and outer.tag in _INLINE_FURNITURE:
+        outer = outer.parent
+    return outer is not node and outer is not None and outer.tag == "p"
+
+
+def _starts_paragraph(node: _Node) -> bool:
+    """문단 맨 앞의 이름표인가(예: <p><strong>About the author:</strong> ...)."""
+    current = node
+    while current.tag != "p" and current.parent is not None:
+        if current.parent.children[0] is not current:
+            return False
+        current = current.parent
+    return True
+
+
 def _may_be_furniture(node: _Node) -> bool:
     """블록 요소는 되고, 인라인 요소(span, a, em 등)는 글 속에 섞여 있지 않을 때만 된다.
 
@@ -459,12 +471,9 @@ def _may_be_furniture(node: _Node) -> bool:
     """
     if node.tag in _FURNITURE_TAGS:
         return True
+    if _in_paragraph(node):
+        return False
     parent = node.parent
-    outer = parent
-    while outer is not None and outer.tag in _INLINE_FURNITURE:
-        outer = outer.parent
-    if outer is not None and outer.tag == "p":
-        return False  # 남는 문단 안의 span, a 등은 그 문단의 글이다
     mixed = parent is None or any(isinstance(c, str) for c in parent.children)
     return node.tag in _INLINE_FURNITURE and not mixed
 
@@ -504,7 +513,7 @@ def _is_furniture(node: _Node, walk: "_Walk") -> bool:
 
 
 def _is_decor_image(node: _Node) -> bool:
-    if node.tag != "img":
+    if node.tag != "img" or node.authored:  # 작성자가 넣은 사진은 이름으로 거르지 않는다
         return False
     src = image_address(node.attrs)
     if src.split("?")[0].lower().endswith(".svg"):
@@ -562,7 +571,7 @@ def _body_follows(node: _Node, walk: _Walk) -> bool:
 
 def _skip_block(node: _Node, walk: _Walk) -> bool:
     """글에 속하지 않는 한 덩어리인가(끝 안내는 walk.cut을 켠다)."""
-    if _authored_root(node):
+    if node.authored:  # 짧은 줄, 출처가 달린 사진, 링크 미리보기도 모두 글의 일부다
         return False
     if walk.lenient:
         return node.tag in _LIST_TAGS and _is_noise_block(node)
@@ -571,7 +580,8 @@ def _skip_block(node: _Node, walk: _Walk) -> bool:
             walk.cut = True  # 글 끝의 상품 주소 뒤는 홍보(책 소개, 미리보기 카드)가 이어진다
         return True
     own = _own_text(node, 100)
-    if node.tag in _BLOCKS and 0 < len(own) <= 60:
+    mid_sentence = _in_paragraph(node) and not _starts_paragraph(node)
+    if node.tag in _BLOCKS and 0 < len(own) <= 60 and not mid_sentence:
         if _is_marker(own) and _position(walk) >= CUT_AFTER_SHARE * walk.total:
             walk.cut = not _body_follows(node, walk)  # 글 중간의 관련 글 상자면 그 덩어리만 뺀다
             return True
@@ -580,6 +590,7 @@ def _skip_block(node: _Node, walk: _Walk) -> bool:
             walk.title_done = True
             return True
         in_date_zone = node.tag in ("p", "div", "span", "time") and walk.text < MAX_DATE_ZONE
+        in_date_zone = in_date_zone and not _in_paragraph(node)
         if in_date_zone and _DATE.match(own):
             return True
     if _is_furniture(node, walk) or _is_promo(node, walk):
@@ -672,8 +683,7 @@ def _serialize(node: _Node, walk: _Walk, depth: int = 0) -> None:
     walk.emit(f"<{node.tag}{rendered}>")
     if node.tag in _VOID:
         return
-    authored = _authored_root(node) is not None
-    tail = None if walk.lenient or authored else _promo_tail_start(node, walk)
+    tail = None if walk.lenient or node.authored else _promo_tail_start(node, walk)
     for index, child in enumerate(node.children):
         if tail is not None and index >= tail:
             walk.cut = True  # 글 끝의 홍보(주소 줄과 그 앞의 소개)는 여기서부터 뺀다
@@ -682,7 +692,7 @@ def _serialize(node: _Node, walk: _Walk, depth: int = 0) -> None:
             walk.text += len(child.strip())
             walk.emit(escape(child, quote=False))
             continue
-        if not (walk.lenient or authored) and _is_label_of_noise(node, index):
+        if not (walk.lenient or node.authored) and _is_label_of_noise(node, index):
             continue  # 링크 목록 바로 앞의 이름표(예: Cybersecurity Guides)는 목록과 함께 뺀다
         _serialize(child, walk, depth + 1)
     walk.emit(f"</{node.tag}>")

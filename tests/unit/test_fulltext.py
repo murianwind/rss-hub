@@ -1129,3 +1129,42 @@ def test_words_wrapped_in_spans_inside_a_lead_paragraph_are_kept():
     lead = "<p><span>정보 취약계층의 디지털 격차 해소는 </span><span>필수 과제</span><span>가 되었습니다.</span></p>"
     html = page(f"<article>{lead}<p>{'본문을 이루는 긴 문장입니다. ' * 30}</p></article>")
     assert "필수 과제" in extract_main_content(html, "https://blog.example.com/a")
+
+
+def test_authored_images_and_cards_are_not_dropped_because_of_their_names():
+    inner = (
+        "<div class='se-component se-image'><img src='https://img.example.com/logo.jpg'></div>"
+        "<div class='se-component se-oembed'><a href='/v'>함께 보면 좋은 영상 소개</a></div>"
+    )
+    out = naver(inner)
+    assert "logo.jpg" in out and "함께 보면 좋은 영상" in out
+
+
+def test_noise_outside_the_authored_area_is_still_left_out():
+    body_text = "본문을 이루는 긴 문장입니다. " * 30
+    html = page(
+        f"<article><div class='se-main-container'><p>{body_text}</p></div>"
+        "<div class='related-posts'><p>다른 글 추천 목록입니다.</p></div></article>"
+    )
+    assert "다른 글 추천" not in extract_main_content(html, "https://blog.example.com/a")
+
+
+def _sentence_page(paragraph):
+    lead = "본문을 이루는 긴 문장입니다. " * 30
+    html = page(f"<article><p>{lead}</p>{paragraph}<p>마지막 문단입니다.</p></article>")
+    return extract_main_content(html, "https://blog.example.com/a")
+
+
+def test_a_date_span_inside_a_sentence_is_kept():
+    out = _sentence_page("<p><span>2026년 1월 2일</span><span>에 행사가 열렸습니다.</span></p>")
+    assert "2026년 1월 2일" in out
+
+
+def test_an_end_marker_word_in_the_middle_of_a_sentence_does_not_cut_the_article():
+    out = _sentence_page("<p>글에 다는 <span>태그</span><span>는 분류에 씁니다.</span></p>")
+    assert "태그" in out and "마지막 문단" in out
+
+
+def test_a_bold_label_opening_a_paragraph_still_ends_the_article():
+    out = _sentence_page("<p><strong>About the author:</strong> A guest writer.</p>")
+    assert "About the author" not in out and "마지막 문단" not in out
