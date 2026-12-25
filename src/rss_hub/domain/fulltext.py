@@ -457,8 +457,11 @@ def _starts_paragraph(node: _Node) -> bool:
     """문단 맨 앞의 이름표인가(예: <p><strong>About the author:</strong> ...)."""
     current = node
     while current.tag != "p" and current.parent is not None:
-        if current.parent.children[0] is not current:
-            return False
+        for sibling in current.parent.children:
+            if sibling is current:
+                break
+            if isinstance(sibling, str) or _measure(sibling)[0]:
+                return False  # 앞에 글이 있다(<br>, 빈 링크 같은 것은 건너뛴다)
         current = current.parent
     return True
 

@@ -1141,12 +1141,14 @@ def test_authored_images_and_cards_are_not_dropped_because_of_their_names():
 
 
 def test_noise_outside_the_authored_area_is_still_left_out():
-    body_text = "본문을 이루는 긴 문장입니다. " * 30
+    inside = "영역 안의 본문 문장입니다. " * 10
+    outside = "영역 밖의 본문 문장입니다. " * 30
     html = page(
-        f"<article><div class='se-main-container'><p>{body_text}</p></div>"
+        f"<article><div class='se-main-container'><p>{inside}</p></div><p>{outside}</p>"
         "<div class='related-posts'><p>다른 글 추천 목록입니다.</p></div></article>"
     )
-    assert "다른 글 추천" not in extract_main_content(html, "https://blog.example.com/a")
+    out = extract_main_content(html, "https://blog.example.com/a")
+    assert "영역 안의 본문" in out and "영역 밖의 본문" in out and "다른 글 추천" not in out
 
 
 def _sentence_page(paragraph):
@@ -1167,4 +1169,10 @@ def test_an_end_marker_word_in_the_middle_of_a_sentence_does_not_cut_the_article
 
 def test_a_bold_label_opening_a_paragraph_still_ends_the_article():
     out = _sentence_page("<p><strong>About the author:</strong> A guest writer.</p>")
+    assert "About the author" not in out and "마지막 문단" not in out
+
+
+@pytest.mark.parametrize("empty", ["<br>", '<a name="more"></a>'])
+def test_an_empty_element_before_the_label_does_not_hide_the_end_marker(empty):
+    out = _sentence_page(f"<p>{empty}<strong>About the author:</strong> A guest writer.</p>")
     assert "About the author" not in out and "마지막 문단" not in out
