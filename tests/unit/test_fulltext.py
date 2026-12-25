@@ -1437,3 +1437,11 @@ def test_a_short_paragraph_beside_a_list_of_dropped_items_is_kept():
     assert "읽어 주셔서 감사합니다." in _extracted(
         f"<div><p>읽어 주셔서 감사합니다.</p>{share}</div>"
     )
+
+
+def test_a_button_list_with_a_form_inside_is_still_a_control():
+    controls = (
+        "<div><label>Download</label><ul><li><button>Slides</button></li>"
+        '<form action="/pdf"><input type="hidden"></form></ul></div>'
+    )
+    assert "Download" not in _extracted(controls)
