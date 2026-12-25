@@ -13,7 +13,7 @@ from tests.bdd.binding import bind
 from tests.fakes.delivery_env import DeliveryEnv
 from tests.keywords.browser import BROWSER
 
-bind(globals(), "31_mobile_reading.feature", [f"MOB-{n:02d}" for n in range(1, 21)])
+bind(globals(), "31_mobile_reading.feature", [f"MOB-{n:02d}" for n in range(1, 22)])
 
 APP_JS = Path("src/rss_hub/web/static/app.js")
 
@@ -305,3 +305,11 @@ def _aligned_sizes(world):
         ".article-body figure.aligncenter, .article-body div.aligncenter { text-align: center; }"
         in css
     )
+
+
+@then("위쪽 막대의 RSS Hub는 첫 화면 링크이고 글자색을 따른다")
+def _home_link(world, ctx):
+    bar = ctx.html.split('class="mobilebar"')[1].split("</header>")[0]
+    assert '<a class="mobile-home" href="/reader"><b>RSS Hub</b></a>' in bar
+    css = world.get("/static/app.css").text
+    assert ".mobile-home { color: inherit; text-decoration: none; }" in css
