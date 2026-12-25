@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from rss_hub.domain import fulltext
 from rss_hub.domain.fulltext import (
     COVERAGE_MIN,
     MAX_SHELL_LENGTH,
@@ -1065,3 +1066,28 @@ def test_a_menu_in_a_one_row_layout_table_is_still_left_out():
     html = page(f"<article>{menu}<p>{'본문을 이루는 긴 문장입니다. ' * 30}</p></article>")
     out = extract_main_content(html, "https://blog.example.com/a")
     assert "안부" not in out and "공지글" not in out
+
+
+def test_a_byline_is_left_out_when_the_whole_page_is_laid_out_as_a_table():
+    body_text = "This is the long body sentence of the post. " * 20
+    cell = f'<span><a href="/c">Television</a></span><p>{body_text}</p>'
+    rows = f"<tr><td>menu</td><td>{cell}</td></tr><tr><td>foot</td><td>note</td></tr>"
+    assert "Television" not in extract_main_content(
+        page(f"<table>{rows}</table>"), "https://a.com/x"
+    )
+
+
+def test_each_table_is_judged_only_once(monkeypatch):
+    judged: list[object] = []
+    original = fulltext._is_data_table
+    monkeypatch.setattr(fulltext, "_is_data_table", lambda t: judged.append(t) or original(t))
+    table = f"<table>{'<tr><td><p></p></td><td><p></p></td></tr>' * 50}</table>"
+    html = page(f"<article>{table}<p>{'본문을 이루는 긴 문장입니다. ' * 30}</p></article>")
+    extract_main_content(html, "https://blog.example.com/a")
+    assert len(judged) == 1
+
+
+def test_a_one_column_link_table_at_the_top_is_treated_as_a_menu():
+    table = '<table><tr><td><a href="/1">1편</a></td></tr><tr><td><a href="/2">2편</a></td></tr></table>'
+    html = page(f"<article>{table}<p>{'본문을 이루는 긴 문장입니다. ' * 30}</p></article>")
+    assert "1편" not in extract_main_content(html, "https://blog.example.com/a")

@@ -455,22 +455,28 @@ def _elements(node: _Node, tags: frozenset[str]) -> list[_Node]:
 
 
 def _is_data_table(table: _Node) -> bool:
-    """칸이 둘 이상인 행이 두 줄 이상인 표. 한 줄짜리는 화면 배치용으로 본다."""
+    """칸이 둘 이상인 행이 두 줄 이상인 표. 한 줄짜리나 한 열짜리는 배치·메뉴용으로 본다."""
     groups = [table, *_elements(table, _ROW_GROUPS)]
     rows = [row for group in groups for row in _elements(group, frozenset({"tr"}))]
     return sum(len(_elements(row, _CELLS)) > 1 for row in rows) > 1
 
 
-def _in_data_table(node: _Node) -> bool:
-    current = node.parent
-    while current is not None and current.tag != "table":
+def _in_data_table(node: _Node, walk: "_Walk") -> bool:
+    """본문 덩어리 안의 데이터 표에 든 요소인가. 본문 바깥의 화면 배치용 표는 보지 않는다."""
+    current = node
+    while current is not walk.top and current.parent is not None:
         current = current.parent
-    return current is not None and _is_data_table(current)
+        if current.tag == "table":
+            known = walk.tables.get(id(current))
+            if known is None:  # 표마다 한 번만 본다(요소마다 행을 훑으면 제곱 시간이 된다)
+                known = walk.tables[id(current)] = _is_data_table(current)
+            return known
+    return False
 
 
 def _is_furniture(node: _Node, walk: "_Walk") -> bool:
     """앞머리의 짧은 군더더기(분류, 제목, 기자 줄, 날짜, 재생 시간, 읽기 목록 등)인가."""
-    if walk.text >= LEAD_ZONE or not _may_be_furniture(node) or _in_data_table(node):
+    if walk.text >= LEAD_ZONE or not _may_be_furniture(node) or _in_data_table(node, walk):
         return False
     length = _measure(node)[0]
     if length == 0 or length > MAX_FURNITURE:
@@ -501,6 +507,7 @@ class _Walk:
         self.title = title
         self.title_done = False
         self.cut = False
+        self.tables: dict[int, bool] = {}  # 데이터 표 판정 결과
         self.seen: set[str] = set()  # 이미 낸 문단(같은 문단을 두 번 내지 않는다)
         self.skipped = 0  # 건너뛴 글자 수(글에서 지나온 위치를 셀 때 낸 글자와 함께 센다)
         self.top: _Node | None = None  # 본문으로 고른 덩어리(뒤에 본문이 더 있는지 볼 때의 한계)
