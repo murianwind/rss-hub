@@ -1207,3 +1207,19 @@ def test_the_share_and_label_footer_of_a_blogger_post_is_left_out():
     html = page(f"<div class='widget Blog'><p>{body_text}</p>{footer}</div>")
     out = extract_main_content(html, "https://a.com/x")
     assert "long body sentence" in out and "BlogThis" not in out
+
+
+@pytest.mark.parametrize("side", ["sidebar-layout__sidebar", "sidebar_layout_aside"])
+def test_a_side_column_inside_a_sidebar_layout_is_left_out(side):
+    body_text = "This is the long body sentence of the post. " * 20
+    column = f'<div class="{side}"><p>Unrelated side column words are here.</p></div>'
+    html = page(f"<article><p>{body_text}</p>{column}</article>")
+    assert "Unrelated side column" not in extract_main_content(html, "https://a.com/x")
+
+
+@pytest.mark.parametrize("name", ["comments", "blog-pager", "widget BlogArchive"])
+def test_extra_boxes_inside_a_blogger_wrapper_are_still_left_out(name):
+    body_text = "This is the long body sentence of the post. " * 20
+    box = f'<div class="{name}"><p><a href="/1">Older extra box words</a></p><p><a href="/2">Newer one</a></p></div>'
+    html = page(f"<div class='widget Blog'><p>{body_text}</p>{box}</div>")
+    assert "extra box words" not in extract_main_content(html, "https://a.com/x")

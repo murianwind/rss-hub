@@ -58,7 +58,9 @@ _NEGATIVE_PART = re.compile(
     r"[-_]tout\b",
     re.I,
 )
-_BODY_LAYOUT = re.compile(r"sidebar[-_]layout", re.I)  # 본문과 옆단을 함께 담는 틀
+_BODY_LAYOUT = re.compile(  # 본문과 옆단을 함께 담는 틀(그 안의 옆단 이름은 빼고)
+    r"sidebar[-_]layout(?!.*(?:sidebar|aside|widget))", re.I
+)
 _STRUCTURAL = frozenset({"body", "main", "article"})
 
 # 영상은 재생하지 않고 "영상 보기" 링크로 바꾼다. 프레임은 알려진 영상 사이트의 것만 바꾼다
