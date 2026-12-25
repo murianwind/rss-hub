@@ -791,7 +791,7 @@ def _add_prose(node: _Node | str, after: int, walk: _Walk) -> int:
     if node.dropped or node.tag == "a":
         return after
     own = _own_text(node, 401)
-    if len(own) <= 60 and _is_marker(own):
+    if _is_label_block(node, own, walk) and _is_marker(own):
         return after if _body_follows(node, walk) else 0  # 글 중간의 관련 글 상자는 건너뛴다
     if len(own) <= 400 and _PROMO.match(own):
         return after
@@ -883,6 +883,13 @@ def _is_tail_address(node: _Node, walk: _Walk) -> bool:
     return not (_is_described(line) and _listed_addresses(walk) >= 2)
 
 
+def _is_label_block(node: _Node, own: str, walk: _Walk) -> bool:
+    """홀로 선 짧은 줄(이름표, 끝 안내)일 수 있는 덩어리인가. 문장 중간의 낱말은 아니다."""
+    if node.tag not in _BLOCKS or not 0 < len(own) <= 60:
+        return False
+    return not _in_paragraph(node) or _starts_paragraph(node, walk)
+
+
 def _skip_block(node: _Node, walk: _Walk) -> bool:
     """글에 속하지 않는 한 덩어리인가(끝 안내는 walk.cut을 켠다)."""
     if node.authored:  # 짧은 줄, 출처가 달린 사진, 링크 미리보기도 모두 글의 일부다
@@ -897,8 +904,7 @@ def _skip_block(node: _Node, walk: _Walk) -> bool:
             walk.cut = True  # 글 끝의 상품 주소 뒤는 홍보(책 소개, 미리보기 카드)가 이어진다
         return True
     own = _own_text(node, 100)
-    mid_sentence = _in_paragraph(node) and not _starts_paragraph(node, walk)
-    if node.tag in _BLOCKS and 0 < len(own) <= 60 and not mid_sentence:
+    if _is_label_block(node, own, walk):
         if _is_marker(own) and _position(walk) >= CUT_AFTER_SHARE * walk.total:
             walk.cut = not _body_follows(node, walk)  # 글 중간의 관련 글 상자면 그 덩어리만 뺀다
             return True

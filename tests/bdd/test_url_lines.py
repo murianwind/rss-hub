@@ -8,7 +8,7 @@ from pytest_bdd import given, parsers, then, when
 from rss_hub.domain.fulltext import extract_main_content
 from tests.bdd.binding import bind
 
-bind(globals(), "41_url_lines.feature", [f"URL-{n:02d}" for n in range(1, 9)])
+bind(globals(), "41_url_lines.feature", [f"URL-{n:02d}" for n in range(1, 10)])
 
 TOOLS = ("Superpowers", "gstack", "Ouroboros", "DESIGN.md", "Planner")
 
@@ -152,3 +152,22 @@ def _mid_related_box(ctx):
 @then("긴 본문이 남는다")
 def _long_body_kept(ctx):
     assert "이어지는 긴 본문" in ctx.out, ctx.out[-600:]
+
+
+@given(parsers.parse('주소 줄 뒤의 짧은 문단들 가운데 {place}에 "댓글"이 있는 글이 있다'))
+def _word_after_address(ctx, place):
+    intro = "".join(
+        f"<p>{n}번째 도입 문단에서 배경을 길게 설명합니다. " * 4 + "</p>" for n in range(36)
+    )
+    word = {
+        "문장 속": "<p>알림은 <strong>댓글</strong> 메뉴에서 켭니다.</p>",
+        "표 칸": "<table><tr><td>댓글</td><td>알림</td></tr></table>",
+    }[place]
+    after = "".join(f"<p>{n}번째 이어지는 짧은 본문 문장입니다.</p>" for n in range(20))
+    ctx.html = _page(intro + _line(_address("gstack")) + word + after)
+
+
+@then("주소와 뒤의 본문이 남는다")
+def _address_and_rest_kept(ctx):
+    assert f'href="{_address("gstack")}"' in ctx.out, ctx.out[-600:]
+    assert "19번째 이어지는" in ctx.out, ctx.out[-600:]
