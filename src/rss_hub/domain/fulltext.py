@@ -453,15 +453,18 @@ def _is_blank(node: _Node) -> bool:
     return not _INVISIBLE.sub("", _own_text(node, 100)).strip() and not _holds_media(node)
 
 
+def _is_button_list(node: _Node) -> bool:
+    """단추를 담던 목록인가. 목록이나 항목째 버릴 것(공유, 관련 글)은 단추로 치지 않는다."""
+    if node.tag not in ("ul", "ol") or node.dropped:
+        return False
+    return not any(not isinstance(c, str) and c.dropped for c in node.children)
+
+
 def _is_control_box(node: _Node) -> bool:
     """짧은 이름표와 빈 목록만 있는 상자(영상 플레이어의 화면 전환, 속도, 내려받기 단추)."""
     if node.tag not in ("div", "span", "section") or node.authored:
         return False
-    lists = [  # 원래 버릴 목록(공유, 관련 글)은 단추로 치지 않는다
-        c
-        for c in node.children
-        if not isinstance(c, str) and c.tag in ("ul", "ol") and not c.dropped
-    ]
+    lists = [c for c in node.children if not isinstance(c, str) and _is_button_list(c)]
     return (
         bool(lists)
         and _measure(node)[0] <= MAX_CONTROL_LABEL

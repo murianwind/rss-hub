@@ -1430,3 +1430,10 @@ def test_items_with_only_invisible_characters_are_left_out(space):
     assert "<ul><li>first item</li></ul>" in _extracted(
         f"<ul><li>first item</li><li>{space}</li></ul>"
     )
+
+
+def test_a_short_paragraph_beside_a_list_of_dropped_items_is_kept():
+    share = '<ul><li class="share"><a href="/x">공유</a></li></ul>'
+    assert "읽어 주셔서 감사합니다." in _extracted(
+        f"<div><p>읽어 주셔서 감사합니다.</p>{share}</div>"
+    )
