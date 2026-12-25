@@ -745,6 +745,8 @@ class _Walk:
         self.seen: set[str] = set()  # 이미 낸 문단(같은 문단을 두 번 내지 않는다)
         self.skipped = 0  # 건너뛴 글자 수(글에서 지나온 위치를 셀 때 낸 글자와 함께 센다)
         self.top: _Node | None = None  # 본문으로 고른 덩어리(뒤에 본문이 더 있는지 볼 때의 한계)
+        self.after: dict[int, dict[int, int]] = {}  # 부모별로 센 자식 뒤의 글자 수
+        self.described: int | None = None  # 설명이 뒤따르는 주소 줄의 수
         self.short_cards = False  # 참이면 링크 카드를 제목 링크 한 줄로 낸다(마지막 출력)
         self.cards = False  # 낸 덩어리에 링크 카드가 있었는가
         self.link_post = False  # 고른 덩어리의 글자가 대부분 링크인가(뉴스 모음 글)
@@ -782,23 +784,84 @@ def _body_follows(node: _Node, walk: _Walk) -> bool:
     return False
 
 
-def _prose_follows(node: _Node, walk: _Walk) -> bool:
-    """node 뒤의 덩어리들에 링크가 아닌 글이 모두 합쳐 MIN_BODY_AFTER자 이상 있는가."""
-    total = 0
-    for later in _following(node, walk):
+def _add_prose(node: _Node | str, after: int) -> int:
+    """뒤쪽 글자 수(after) 앞에 node의 링크 아닌 글자 수를 더한다. 끝 안내부터 뒤는 세지 않는다."""
+    if isinstance(node, str):
+        return after + len(node.strip())
+    if node.dropped:
+        return after
+    own = _own_text(node, 401)
+    if len(own) <= 60 and _is_marker(own):
+        return 0
+    if len(own) <= 400 and _PROMO.match(own):
+        return after
+    text, links, _ = _measure(node)
+    return after + text - links
+
+
+def _prose_after(node: _Node, walk: _Walk) -> int:
+    """본문 덩어리 안에서 node 뒤에 있는 링크가 아닌 글자 수(부모마다 한 번만 센다)."""
+    parent = node.parent
+    if node is walk.top or parent is None:
+        return 0
+    counts = walk.after.get(id(parent))
+    if counts is None:
+        counts = walk.after[id(parent)] = {}
+        running = _prose_after(parent, walk)
+        for child in reversed(parent.children):
+            if not isinstance(child, str):
+                counts[id(child)] = running
+            running = _add_prose(child, running)
+    return counts[id(node)]
+
+
+def _line_of(node: _Node, walk: _Walk) -> _Node:
+    """주소만 감싼 요소들(<p><span>)의 가장 바깥 요소."""
+    while node is not walk.top and node.parent is not None and len(node.parent.children) == 1:
+        node = node.parent
+    return node
+
+
+def _is_described(line: _Node) -> bool:
+    """바로 다음 덩어리가 링크 없는 설명 문장인가."""
+    if line.parent is None:
+        return False
+    siblings = line.parent.children
+    for later in islice(siblings, siblings.index(line) + 1, None):
         if isinstance(later, str):
-            total += len(later.strip())
-        elif not later.dropped:
-            text, links, _ = _measure(later)
-            total += text - links
-        if total >= MIN_BODY_AFTER:
-            return True
+            return _sentence_like(later)
+        text, links, _ = _measure(later)
+        if text:
+            own = _own_text(later, 401)
+            return not links and not _PROMO.match(own) and _sentence_like(own)
     return False
 
 
+def _described_addresses(walk: _Walk) -> int:
+    """본문 덩어리에서 설명이 뒤따르는 주소 줄의 수(한 번만 센다)."""
+    if walk.described is None:
+        walk.described = 0
+        pending = [walk.top] if walk.top is not None else []
+        while pending:
+            node = pending.pop()
+            if _is_bare_url(node):
+                walk.described += _is_described(_line_of(node, walk))
+            else:
+                pending.extend(c for c in node.children if not isinstance(c, str))
+    return walk.described
+
+
 def _is_tail_address(node: _Node, walk: _Walk) -> bool:
-    """뒤에 본문이 더 없는 주소 줄인가. 본문이 이어지면 소개하는 대상의 주소라서 글의 일부다."""
-    return _is_bare_url(node) and not _prose_follows(node, walk)
+    """글 끝의 홍보 주소 줄인가.
+
+    뒤에 본문이 MIN_BODY_AFTER자 이상 이어지거나, 주소마다 설명을 붙인 소개 글의 주소면 아니다.
+    """
+    if not _is_bare_url(node):
+        return False
+    line = _line_of(node, walk)
+    if _prose_after(line, walk) >= MIN_BODY_AFTER:
+        return False
+    return not (_is_described(line) and _described_addresses(walk) >= 2)
 
 
 def _skip_block(node: _Node, walk: _Walk) -> bool:
