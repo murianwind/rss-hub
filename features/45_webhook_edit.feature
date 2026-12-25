@@ -68,3 +68,9 @@ Feature: 웹훅 수정: 등록한 웹훅의 이름과 주소를 바꾼다
     When 웹훅 "dev"를 이름 "dev", 주소 "https://discord.com/api/webhooks/1/DEVTOKEN"으로 수정한다
     Then 웹훅 목록은 "dev, OTT"이다
     And 변경 이력에 웹훅 수정은 남지 않는다
+
+  @WHE-09
+  Scenario: 웹훅 주소와 OpenRouter 키 칸은 비밀번호 칸으로 잡히지 않으면서 화면에서는 가려진다
+    # 비밀번호 칸(type="password")이면 브라우저가 로그인 양식으로 보고 이름 칸까지 자동 완성하려 한다.
+    When Discord 화면에서 웹훅 "dev"의 수정을 누른다
+    Then 웹훅 등록, 웹훅 수정, OpenRouter 키 칸은 비밀번호 칸이 아니고 가려진 글자 칸이다
