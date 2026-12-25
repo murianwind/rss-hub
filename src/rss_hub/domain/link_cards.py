@@ -59,9 +59,17 @@ def _title(card: TreeNode, elements: list[TreeNode]) -> str:
     return next((_text(e) for e in elements if _NAVER_TITLE in _classes(e)), "")
 
 
+def _host(href: str) -> str:
+    """주소의 사이트 이름. 해석할 수 없는 주소면 빈 글자."""
+    try:
+        return urlsplit(href).hostname or ""
+    except ValueError:  # 예: "http://["
+        return ""
+
+
 def card_link(card: TreeNode) -> tuple[str, str] | None:
     """(주소, 이름). 제목이 없으면 사이트 이름을 쓴다. 쓸 링크가 없으면 None(카드를 그대로 낸다)."""
     elements = _elements(card)
     href = next((e.attrs["href"] for e in elements if e.tag == "a" and e.attrs.get("href")), "")
-    label = _title(card, elements) or urlsplit(href).hostname
+    label = _title(card, elements) or _host(href)
     return (href, label) if href and label else None

@@ -10,7 +10,7 @@ from tests.bdd.binding import bind
 from tests.fakes.discovery_fetcher import FakeDiscoveryFetcher
 from tests.fakes.viewer_world import open_world
 
-bind(globals(), "40_link_cards.feature", [f"LCD-{n:02d}" for n in range(1, 9)])
+bind(globals(), "40_link_cards.feature", [f"LCD-{n:02d}" for n in range(1, 10)])
 
 LINK = "https://www.example.org/tool.html"
 TITLE = "PDF 변환 도구 소개 페이지"
@@ -196,3 +196,14 @@ def _url_titled(ctx):
 @then("앞 문단과 주소 링크가 남는다")
 def _url_link_kept(ctx):
     assert "마무리 인사" in ctx.out and _linked(ctx.out, URL_TITLE), ctx.out
+
+
+@given("네이버 글에 제목이 없고 주소가 깨진 링크 카드가 있다")
+def _broken_address(ctx):
+    card, ctx.url = BLOGS["네이버"]
+    ctx.html = _page("네이버", SENTENCES + card("").replace(LINK, "http://["))
+
+
+@then("본문은 남는다")
+def _body_kept(ctx):
+    assert "본문을 이루는" in ctx.out, ctx.out
