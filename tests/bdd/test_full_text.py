@@ -15,7 +15,7 @@ from tests.fakes.wordpress_page import WP_BODY, WP_FOOTER
 from tests.keywords.browser import BROWSER
 from tests.keywords.page import body
 
-bind(globals(), "18_full_text.feature", [f"FTX-{n:02d}" for n in range(1, 32)])
+bind(globals(), "18_full_text.feature", [f"FTX-{n:02d}" for n in range(1, 33)])
 
 LINK = "https://blog.example.com/post/1"
 FULL = "원문 전체에만 있는 본문 문장입니다. " * 30
@@ -163,6 +163,21 @@ def _article_with_media(world, ctx, media):
     page = f"<html><body><article><p>{FULL}</p>{media}<p>영상 뒤 문단</p></article></body></html>"
     world.fetcher.page(LINK, page)
     ctx.article = world.article(link=LINK)
+
+
+@given("원문 페이지의 글 맨 앞에 목차 링크를 담은 표가 있는 글이 있다")
+def _contents_table_article(world, ctx):
+    table = (
+        "<table><tr><td>목록</td><td>구간</td></tr>"
+        "<tr><td><a href='https://blog.example.com/1'>1편</a></td><td>첫 번째 구간</td></tr></table>"
+    )
+    world.fetcher.page(LINK, f"<html><body><article>{table}<p>{FULL}</p></article></body></html>")
+    ctx.article = world.article(link=LINK)
+
+
+@then("본문의 표에 목차 링크가 보인다")
+def _contents_link_shown(ctx):
+    assert "1편</a>" in body(ctx.response.text)
 
 
 @given("원문 페이지의 본문 중간에 유튜브 영상이 들어 있는 글이 있다")
