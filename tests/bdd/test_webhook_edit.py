@@ -145,7 +145,12 @@ def _masked_not_password(world, ctx):
     for field_id in SECRET_FIELD_IDS:
         field = re.search(rf'<input[^>]*id="{field_id}"[^>]*>', pages)
         assert field is not None, field_id
-        for attribute in ('type="text"', 'class="masked"', 'autocomplete="off"'):
+        for attribute in (
+            'type="text"',
+            'class="masked"',
+            'autocomplete="off"',
+            'autocorrect="off"',
+        ):
             assert attribute in field.group(0), (field_id, attribute)
     css = world.client.get("/static/app.css").text
     assert re.search(r"\.masked\s*\{[^}]*-webkit-text-security:\s*disc", css)
