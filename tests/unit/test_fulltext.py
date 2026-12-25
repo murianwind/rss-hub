@@ -1230,3 +1230,109 @@ def test_a_layout_modifier_that_mentions_a_sidebar_does_not_drop_the_body():
     wrapper = "sidebar-layout sidebar-layout--with-sidebar"
     html = page(f'<div class="{wrapper}"><div class="post-body"><p>{body_text}</p></div></div>')
     assert "long body sentence" in (extract_main_content(html, "https://a.com/x") or "")
+
+
+def _extracted(markup: str) -> str:
+    html = page(f"<article><p>{LONG}</p>{markup}</article>")
+    return extract_main_content(html, "https://a.com/x") or ""
+
+
+@pytest.mark.parametrize(
+    ("markup", "expected"),
+    [
+        ("<ul><li>first item<li>second item</ul>", "<li>first item</li><li>second item</li>"),
+        (
+            "<ul><li><span>first item<li>second item</ul>",
+            "<li><span>first item</span></li><li>second item</li>",
+        ),
+        (
+            "<dl><dt>term one<dd>meaning one<dt>term two</dl>",
+            "<dt>term one</dt><dd>meaning one</dd><dt>term two</dt>",
+        ),
+        (
+            "<table><tr><td>cell one<td>cell two<tr><td>cell three</table>",
+            "<tr><td>cell one</td><td>cell two</td></tr><tr><td>cell three</td></tr>",
+        ),
+        (
+            "<p>paragraph one<p>paragraph two<ul><li>item</ul>",
+            "<p>paragraph one</p><p>paragraph two</p><ul>",
+        ),
+    ],
+)
+def test_omitted_end_tags_are_implied(markup, expected):
+    assert expected in _extracted(markup)
+
+
+def test_a_nested_list_stays_inside_its_parent_item():
+    markup = "<ul><li>outer item<ul><li>inner one<li>inner two</ul><li>next outer</ul>"
+    expected = "<li>outer item<ul><li>inner one</li><li>inner two</li></ul></li><li>next outer</li>"
+    assert expected in _extracted(markup)
+
+
+def test_skipped_closing_tags_do_not_use_up_the_depth_limit():
+    block = "<div><span><b><i>word</div>" * 100
+    assert "<li>last item</li>" in _extracted(block + "<ul><li>last item</li></ul>")
+
+
+def _link_items(count: int) -> str:
+    return "".join(
+        f'<li><a href="/n/{n}">오늘 나온 개발 도구 소식 {n}번, 무엇이 달라졌는지 정리한 글 (example.com)</a>\n'
+        for n in range(count)
+    )
+
+
+def test_a_post_that_is_mostly_a_list_of_news_links_is_still_extracted():
+    html = page(
+        f'<div class="main"><div class="post-body"><ul>{_link_items(200)}</ul></div></div><div class="cap"></div>'
+    )
+    result = extract_main_content(html, "https://a.com/x") or ""
+    assert result.count("<li>") == 200 and "소식 199번" in result
+
+
+def test_a_page_with_only_an_unnamed_link_menu_has_no_body():
+    html = page(f'<div class="box"><ul>{_link_items(20)}</ul></div>')
+    assert extract_main_content(html, "https://a.com/x") is None
+
+
+def test_category_headings_in_a_news_post_are_kept():
+    groups = "".join(
+        f"<h3>분야 {name}</h3><ul>{_link_items(10)}</ul>" for name in ("하나", "둘", "셋")
+    )
+    result = extract_main_content(page(f'<div class="post-body">{groups}</div>'), "https://a.com/x")
+    assert all(f"분야 {name}" in (result or "") for name in ("하나", "둘", "셋"))
+
+
+def test_a_list_of_other_articles_is_not_taken_when_it_shares_nothing_with_the_feed():
+    html = page(f'<div id="content"><ul>{_link_items(20)}</ul></div>')
+    reference = (
+        "<p>"
+        + "이 기사는 유료 구독자에게만 공개되는 것으로, 올해 반도체 시장의 흐름과 전망을 자세히 다루고 있습니다. "
+        * 10
+        + "</p>"
+    )
+    assert extract_article(html, "https://a.com/x", reference=reference) is None
+
+
+def test_a_main_element_counts_as_a_named_body():
+    result = extract_main_content(
+        page(f"<main><ul>{_link_items(20)}</ul></main>"), "https://a.com/x"
+    )
+    assert (result or "").count("<li>") == 20
+
+
+@pytest.mark.parametrize(
+    ("markup", "expected"),
+    [
+        ("<ul><li>outer<menu><li>inner</li></menu></li></ul>", "<li>outer<li>inner</li></li>"),
+        (
+            "<table><thead><tr><th>a<tbody><tr><td>b</table>",
+            "<thead><tr><th>a</th></tr></thead><tbody><tr><td>b</td></tr></tbody>",
+        ),
+        (
+            "<table><tbody><tr><td>a<tfoot><tr><td>b</table>",
+            "<tbody><tr><td>a</td></tr></tbody><tfoot><tr><td>b</td></tr></tfoot>",
+        ),
+    ],
+)
+def test_menus_and_table_sections_keep_their_shape(markup, expected):
+    assert expected in _extracted(markup)
