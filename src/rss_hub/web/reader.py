@@ -16,6 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from rss_hub.domain.blank_lines import collapse_blank_lines
 from rss_hub.domain.language import detect_language
 from rss_hub.domain.sanitize import sanitize_html
 from rss_hub.domain.text import strip_html
@@ -250,7 +251,7 @@ def build_reader_router(
         zone = settings.snapshot().timezone
         # 처음 열 때 원문 전문을 가져와 저장한다(실패하면 RSS 본문). 미리보기는 가져오지 않는다
         full = FullText(None, "skipped") if preview else fulltext.ensure(article)
-        body = (
+        body = collapse_blank_lines(
             full.html
             if full.html is not None
             else sanitize_html(article.content_html, article.link)

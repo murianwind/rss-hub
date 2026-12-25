@@ -15,7 +15,7 @@ from tests.fakes.wordpress_page import WP_BODY, WP_FOOTER
 from tests.keywords.browser import BROWSER
 from tests.keywords.page import body
 
-bind(globals(), "18_full_text.feature", [f"FTX-{n:02d}" for n in range(1, 38)])
+bind(globals(), "18_full_text.feature", [f"FTX-{n:02d}" for n in range(1, 39)])
 
 LINK = "https://blog.example.com/post/1"
 FULL = "원문 전체에만 있는 본문 문장입니다. " * 30
@@ -247,6 +247,19 @@ def _no_controls(ctx):
     text = body(ctx.response.text)
     assert FULL.strip() in text
     assert "View Presentation" not in text and "<li></li>" not in text
+
+
+@given("원문 페이지의 문단 사이에 빈 줄이 일곱 개 있는 글이 있다")
+def _blank_lines(world, ctx):
+    blanks = "<p><span>&#8203;</span></p>" * 7
+    last = "빈 줄 뒤에 이어지는 다른 문단입니다."
+    _news_page(world, ctx, f"<article><p>{FULL}</p>{blanks}<p>{last}</p></article>")
+
+
+@then("본문의 두 문단 사이에 빈 줄이 하나만 보인다")
+def _one_blank_line(ctx):
+    text = body(ctx.response.text)
+    assert text.count("<div><br></div>") == 1 and "\u200b" not in text
 
 
 @then("본문의 마지막 항목 안에 링크와 글이 함께 있다")
