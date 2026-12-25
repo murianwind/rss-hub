@@ -82,3 +82,9 @@ def test_line_breaks_between_blocks_count_as_blank_lines(html, expected):
 )
 def test_line_breaks_after_other_blocks_count_as_blank_lines(block):
     assert collapse_blank_lines(f"{block}<br><br><br><p>b</p>") == f"{block}{ONE}<p>b</p>"
+
+
+@pytest.mark.parametrize("blank", ["<ins></ins>", "<del></del>", "<p><ins><br></ins></p>"])
+def test_empty_edit_marks_do_not_split_a_run_of_blank_lines(blank):
+    html = f"<p>a</p><p><br></p>{blank}<p><br></p><p>b</p>"
+    assert collapse_blank_lines(html).count("<br>") == 1

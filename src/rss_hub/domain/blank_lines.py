@@ -12,8 +12,10 @@ _TAG_NAME = re.compile(r"</?([a-zA-Z0-9]+)")
 _INVISIBLE = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
 _BLOCKS = frozenset({"p", "div"})
 _INLINE = frozenset(
-    {"a", "abbr", "b", "code", "em", "font", "i", "mark", "s", "small", "span", "strong", "sub",
-     "sup", "u"}
+    {
+        "a", "abbr", "b", "code", "del", "em", "font", "i", "ins", "mark", "s", "small", "span",
+        "strong", "sub", "sup", "u",
+    }
 )  # fmt: skip
 _BOUNDARIES = _BLOCKS | {
     "blockquote", "caption", "dd", "dl", "dt", "figcaption", "figure", "h1", "h2", "h3", "h4",
