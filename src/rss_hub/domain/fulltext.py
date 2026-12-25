@@ -453,20 +453,33 @@ def _in_paragraph(node: _Node) -> bool:
     return outer is not node and outer is not None and outer.tag == "p"
 
 
-def _starts_paragraph(node: _Node) -> bool:
+def _opening_children(parent: _Node) -> set[int]:
+    """앞에 글이 없는 자식들(글이 있는 첫 자식까지). <br>, 빈 링크 같은 것은 건너뛴다."""
+    found: set[int] = set()
+    for child in parent.children:
+        if isinstance(child, str):
+            break
+        found.add(id(child))
+        if _measure(child)[0]:
+            break
+    return found
+
+
+def _starts_paragraph(node: _Node, walk: "_Walk") -> bool:
     """문단 맨 앞의 이름표인가(예: <p><strong>About the author:</strong> ...)."""
     current = node
     while current.tag != "p" and current.parent is not None:
-        for sibling in current.parent.children:
-            if sibling is current:
-                break
-            if isinstance(sibling, str) or _measure(sibling)[0]:
-                return False  # 앞에 글이 있다(<br>, 빈 링크 같은 것은 건너뛴다)
-        current = current.parent
+        parent = current.parent
+        opening = walk.openings.get(id(parent))
+        if opening is None:  # 부모마다 한 번만 본다(요소마다 형제를 훑으면 제곱 시간이 된다)
+            opening = walk.openings[id(parent)] = _opening_children(parent)
+        if id(current) not in opening:
+            return False
+        current = parent
     return True
 
 
-def _may_be_furniture(node: _Node) -> bool:
+def _may_be_furniture(node: _Node, walk: "_Walk") -> bool:
     """블록 요소는 되고, 인라인 요소(span, a, em 등)는 글 속에 섞여 있지 않을 때만 된다.
 
     문단 안에서 글과 섞인 기울임이나 링크("The news that <i>Daredevil</i> would...")는 글의 일부다.
@@ -474,11 +487,13 @@ def _may_be_furniture(node: _Node) -> bool:
     """
     if node.tag in _FURNITURE_TAGS:
         return True
-    if _in_paragraph(node):
-        return False
     parent = node.parent
-    mixed = parent is None or any(isinstance(c, str) for c in parent.children)
-    return node.tag in _INLINE_FURNITURE and not mixed
+    if node.tag not in _INLINE_FURNITURE or parent is None or _in_paragraph(node):
+        return False
+    mixed = walk.mixed.get(id(parent))
+    if mixed is None:  # 부모마다 한 번만 본다
+        mixed = walk.mixed[id(parent)] = any(isinstance(c, str) for c in parent.children)
+    return not mixed
 
 
 def _elements(node: _Node, tags: frozenset[str]) -> list[_Node]:
@@ -507,7 +522,7 @@ def _in_data_table(node: _Node, walk: "_Walk") -> bool:
 
 def _is_furniture(node: _Node, walk: "_Walk") -> bool:
     """앞머리의 짧은 군더더기(분류, 제목, 기자 줄, 날짜, 재생 시간, 읽기 목록 등)인가."""
-    if walk.text >= LEAD_ZONE or not _may_be_furniture(node) or _in_data_table(node, walk):
+    if walk.text >= LEAD_ZONE or not _may_be_furniture(node, walk) or _in_data_table(node, walk):
         return False
     length = _measure(node)[0]
     if length == 0 or length > MAX_FURNITURE:
@@ -538,6 +553,8 @@ class _Walk:
         self.title = title
         self.title_done = False
         self.cut = False
+        self.openings: dict[int, set[int]] = {}  # 부모별 첫머리 자식
+        self.mixed: dict[int, bool] = {}  # 부모에 글이 직접 섞여 있는가
         self.tables: dict[int, bool] = {}  # 데이터 표 판정 결과
         self.seen: set[str] = set()  # 이미 낸 문단(같은 문단을 두 번 내지 않는다)
         self.skipped = 0  # 건너뛴 글자 수(글에서 지나온 위치를 셀 때 낸 글자와 함께 센다)
@@ -583,7 +600,7 @@ def _skip_block(node: _Node, walk: _Walk) -> bool:
             walk.cut = True  # 글 끝의 상품 주소 뒤는 홍보(책 소개, 미리보기 카드)가 이어진다
         return True
     own = _own_text(node, 100)
-    mid_sentence = _in_paragraph(node) and not _starts_paragraph(node)
+    mid_sentence = _in_paragraph(node) and not _starts_paragraph(node, walk)
     if node.tag in _BLOCKS and 0 < len(own) <= 60 and not mid_sentence:
         if _is_marker(own) and _position(walk) >= CUT_AFTER_SHARE * walk.total:
             walk.cut = not _body_follows(node, walk)  # 글 중간의 관련 글 상자면 그 덩어리만 뺀다

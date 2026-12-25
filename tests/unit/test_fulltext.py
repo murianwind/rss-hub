@@ -1176,3 +1176,11 @@ def test_a_bold_label_opening_a_paragraph_still_ends_the_article():
 def test_an_empty_element_before_the_label_does_not_hide_the_end_marker(empty):
     out = _sentence_page(f"<p>{empty}<strong>About the author:</strong> A guest writer.</p>")
     assert "About the author" not in out and "마지막 문단" not in out
+
+
+@pytest.mark.parametrize("tag", ["p", "div"])
+def test_a_block_full_of_empty_elements_is_handled_quickly(tag):
+    block = f"<{tag}>{'<br>' * 30_000}{'<span>글</span>' * 20_000}</{tag}>"
+    started = time.perf_counter()
+    extract_main_content(page(f"<article>{block}</article>"), "https://a.com/x")
+    assert time.perf_counter() - started < 5
