@@ -1416,3 +1416,17 @@ def test_many_times_next_to_each_other_are_checked_quickly():
         page(f"<article><p>{LONG}</p>{'<p>1:00</p>' * 20000}</article>"), "https://a.com/x"
     )
     assert time.monotonic() - started < 5
+
+
+def test_a_short_paragraph_beside_a_dropped_list_is_kept():
+    share = '<ul class="share"><li><a href="/x">공유</a></li></ul>'
+    assert "읽어 주셔서 감사합니다." in _extracted(
+        f"<div><p>읽어 주셔서 감사합니다.</p>{share}</div>"
+    )
+
+
+@pytest.mark.parametrize("space", ["&#8203;", "&#65279;"])
+def test_items_with_only_invisible_characters_are_left_out(space):
+    assert "<ul><li>first item</li></ul>" in _extracted(
+        f"<ul><li>first item</li><li>{space}</li></ul>"
+    )
