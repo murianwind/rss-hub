@@ -43,6 +43,7 @@ _IMAGE_ADDRESS = re.compile(r"^(?:https?:)?/{1,2}\S+\.(?:jpe?g|png|gif|webp|avif
 _EMOJI_IMAGE = "s.w.org/images/core/emoji/"
 _ALIGNMENTS = ("alignleft", "alignright", "aligncenter")
 _CAPTION_BOX = "wp-caption"
+_ANY_PAGE = "https://page.invalid/"  # 상대 주소도 쓸 수 있는 주소인지 볼 때의 기준
 _CONTROLS = re.compile(r"[\x00-\x20\x7f-\x9f]")
 
 
@@ -61,10 +62,6 @@ def _safe_url(raw: str, base_url: str) -> str | None:
     return url if len(url) <= MAX_URL_LENGTH else None
 
 
-def _is_inline(address: str) -> bool:
-    return address.lower().startswith("data:")
-
-
 def image_address(attrs: dict[str, str]) -> str:
     """이미지의 실제 주소. 늦게 불러오는 그림은 data-* 속성에 주소가 있다.
 
@@ -74,10 +71,10 @@ def image_address(attrs: dict[str, str]) -> str:
     하나가 든 data-* 속성을 찾는다.
     """
     lazy = attrs.get("data-lazy-src", "")
-    if lazy and not _is_inline(lazy):
+    if _safe_url(lazy, _ANY_PAGE):  # about:blank처럼 쓸 수 없는 값이 멀쩡한 src를 밀어내지 않게
         return lazy
     src = attrs.get("src", "")
-    if src and not _is_inline(src):
+    if src and not src.lower().startswith("data:"):
         return src
     for name in _LAZY_NAMES:
         if attrs.get(name):
