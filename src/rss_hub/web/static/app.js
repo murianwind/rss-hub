@@ -1489,17 +1489,19 @@ document.addEventListener(
   );
 
   var EDGE_SWIPE = { edge: 24, distance: 70, slope: 0.5 };
-  // 글 화면은 어느 목록에서 왔든 전체 글 목록으로 돌아간다(data-swipe-back). 그 밖의 화면은 목록으로 링크를 쓴다
-  var swipeTarget = document.querySelector("[data-swipe-back]");
+  // 버튼과 스와이프는 모두 글을 연 목록(목록으로 링크)으로 돌아간다
   var backLink = document.querySelector("a.back");
-  var back = swipeTarget ? swipeTarget.getAttribute("data-swipe-back") : backLink && backLink.getAttribute("href");
+  // 이어 붙인 글의 돌아갈 주소에는 쪽 번호가 있다. 1쪽부터 그려야 위쪽 글도 볼 수 있다
+  function returnToList() {
+    var list = new URL(backLink.href);
+    list.searchParams.delete("page");
+    var address = list.pathname + list.search;
+    window.sessionStorage.setItem("rsshub.return", address);
+    return address;
+  }
   if (backLink) {
     backLink.addEventListener("click", function () {
-      // 이어 붙인 글의 돌아갈 주소에는 쪽 번호가 있다. 1쪽부터 그려야 위쪽 글도 볼 수 있다
-      var list = new URL(backLink.href);
-      list.searchParams.delete("page");
-      backLink.setAttribute("href", list.pathname + list.search);
-      window.sessionStorage.setItem("rsshub.return", backLink.getAttribute("href"));
+      backLink.setAttribute("href", returnToList());
     });
   }
   var start = null;
@@ -1509,7 +1511,7 @@ document.addEventListener(
       var touch = event.touches[0];
       var drawer = document.body.classList.contains("drawer-open");
       start =
-        back && narrow && narrow.matches && !drawer && event.touches.length === 1 && touch.clientX <= EDGE_SWIPE.edge
+        backLink && narrow && narrow.matches && !drawer && event.touches.length === 1 && touch.clientX <= EDGE_SWIPE.edge
           ? { x: touch.clientX, y: touch.clientY }
           : null;
     },
@@ -1524,8 +1526,7 @@ document.addEventListener(
       var dy = Math.abs(touch.clientY - start.y);
       start = null;
       if (dx >= EDGE_SWIPE.distance && dy <= dx * EDGE_SWIPE.slope) {
-        window.sessionStorage.setItem("rsshub.return", back);
-        window.location.href = back;
+        window.location.href = returnToList();
       }
     },
     { passive: true }
