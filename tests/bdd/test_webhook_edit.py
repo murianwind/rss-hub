@@ -11,13 +11,14 @@ from tests.bdd.binding import bind
 from tests.keywords.browser import BROWSER, post
 from tests.keywords.page import text_of
 
-bind(globals(), "45_webhook_edit.feature", [f"WHE-{n:02d}" for n in range(1, 9)])
+bind(globals(), "45_webhook_edit.feature", [f"WHE-{n:02d}" for n in range(1, 10)])
 
 FIRST_URLS = {
     "dev": "https://discord.com/api/webhooks/1/DEVTOKEN",
     "OTT": "https://discord.com/api/webhooks/2/OTTTOKEN",
 }
 MISSING_ID = 999
+SECRET_FIELD_IDS = ("webhook_url", "edit_url", "openrouter_key")
 
 
 @pytest.fixture
@@ -133,7 +134,21 @@ def _form(ctx, name, value):
     assert f'name="name" value="{html_module.escape(value)}"' in form.group(1)
     url_input = re.search(r'<input[^>]*name="url"[^>]*>', form.group(1))
     assert url_input is not None
-    assert 'type="password"' in url_input.group(0) and "value=" not in url_input.group(0)
+    assert "value=" not in url_input.group(0)
+
+
+@then("웹훅 등록, 웹훅 수정, OpenRouter 키 칸은 비밀번호 칸이 아니고 가려진 글자 칸이다")
+def _masked_not_password(world, ctx):
+    models = world.client.get("/models", headers=BROWSER).text
+    pages = ctx.response.text + models
+    assert 'type="password"' not in pages
+    for field_id in SECRET_FIELD_IDS:
+        field = re.search(rf'<input[^>]*id="{field_id}"[^>]*>', pages)
+        assert field is not None, field_id
+        for attribute in ('type="text"', 'class="masked"', 'autocomplete="off"'):
+            assert attribute in field.group(0), (field_id, attribute)
+    css = world.client.get("/static/app.css").text
+    assert re.search(r"\.masked\s*\{[^}]*-webkit-text-security:\s*disc", css)
 
 
 @then("주소 칸에는 비워 두면 지금 주소를 그대로 쓴다는 안내가 있다")

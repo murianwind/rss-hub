@@ -14,7 +14,7 @@
   <div class="key-row">
     <form method="post" action="/settings/openrouter-key" class="key-save" data-key-form>
       <label for="openrouter_key">새 키</label>
-      <input type="password" id="openrouter_key" name="openrouter_key" autocomplete="off" placeholder="sk-or-...">
+      <input type="text" class="masked" spellcheck="false" autocapitalize="off" id="openrouter_key" name="openrouter_key" autocomplete="off" placeholder="sk-or-...">
       <button type="submit" class="primary" title="키가 유효한지 확인하고 통과하면 저장합니다">저장</button>
     </form>
     {% if has_key %}
