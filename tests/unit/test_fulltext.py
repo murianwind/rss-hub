@@ -1387,3 +1387,32 @@ def test_empty_list_items_are_left_out():
 def test_picture_items_and_lone_times_are_kept(markup):
     result = _extracted(markup)
     assert "<img" in result or "37:27" in result
+
+
+_EMPTY_DOTS = "<ul><li></li><li></li></ul>"
+
+
+@pytest.mark.parametrize(
+    ("markup", "kept"),
+    [
+        (f'<div><img src="/a.jpg" alt="a"><img src="/b.jpg" alt="b">{_EMPTY_DOTS}</div>', "b.jpg"),
+        (
+            f'<div><iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe>{_EMPTY_DOTS}</div>',
+            "dQw4w9WgXcQ",
+        ),
+        (
+            f"<div><div>Speed:{_EMPTY_DOTS}</div><p>12:30\n          점심 뒤에 시작하는 순서를 설명하는 문단입니다.</p></div>",
+            "점심 뒤에 시작하는",
+        ),
+    ],
+)
+def test_content_next_to_empty_controls_is_kept(markup, kept):
+    assert kept in _extracted(markup)
+
+
+def test_many_times_next_to_each_other_are_checked_quickly():
+    started = time.monotonic()
+    extract_main_content(
+        page(f"<article><p>{LONG}</p>{'<p>1:00</p>' * 20000}</article>"), "https://a.com/x"
+    )
+    assert time.monotonic() - started < 5

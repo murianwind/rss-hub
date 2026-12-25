@@ -26,6 +26,7 @@ MAX_DEPTH = 120  # 이보다 깊은 중첩은 잘라서 재귀가 넘치지 않�
 MAX_NODES = 60000
 MAX_OUTPUT_CHARS = 400_000
 MAX_CONTROL_LABEL = 30  # 단추 상자에 적힌 이름표의 최대 글자 수
+MAX_DURATION_LENGTH = 8  # 재생 시간 표기(1:02:03)의 최대 글자 수
 NEWS_ITEM_LENGTH = 20  # 항목 평균 글자 수가 이 이상이면 기사 제목 모음(메뉴는 더 짧다)
 
 _VOID = frozenset(
@@ -433,19 +434,23 @@ _INLINE_FURNITURE = frozenset({"span", "a", "em", "i", "strong", "b", "small", "
 _MEDIA_INSIDE = frozenset({"img", "figure", "picture", "pre", "table", "video", "audio", "code"})
 
 
-def _is_blank(node: _Node) -> bool:
-    """글도 그림이나 영상도 없는가(단추와 아이콘만 있던 목록과 항목)."""
+def _holds_media(node: _Node) -> bool:
+    """안에 그림이나 영상이 있는가. 영상 틀은 버리는 요소라도 링크로 남기므로 먼저 본다."""
     stack: list[_Node | str] = [node]
     while stack:
         item = stack.pop()
         if isinstance(item, str):
-            if _INVISIBLE.sub("", item).strip():
-                return False
-        elif item.tag in _MEDIA_INSIDE or item.tag in _MEDIA_TAGS:
-            return False
-        elif not item.dropped:
+            continue
+        if item.tag in _MEDIA_INSIDE or item.tag in _MEDIA_TAGS:
+            return True
+        if not item.dropped:
             stack.extend(item.children)
-    return True
+    return False
+
+
+def _is_blank(node: _Node) -> bool:
+    """글도 그림이나 영상도 없는가(단추와 아이콘만 있던 목록과 항목)."""
+    return _measure(node)[0] == 0 and not _holds_media(node)
 
 
 def _is_control_box(node: _Node) -> bool:
@@ -455,16 +460,24 @@ def _is_control_box(node: _Node) -> bool:
     lists = [c for c in node.children if not isinstance(c, str) and c.tag in ("ul", "ol")]
     return (
         bool(lists)
-        and all(_is_blank(c) for c in lists)
         and _measure(node)[0] <= MAX_CONTROL_LABEL
+        and all(_is_blank(c) for c in lists)
+        and not _holds_media(node)
     )
 
 
-def _is_player_time(node: _Node) -> bool:
+def _is_player_time(node: _Node, walk: "_Walk") -> bool:
     """플레이어 단추 옆에 적힌 재생 시간인가."""
-    if node.parent is None or not _DURATION.match(_own_text(node, 10)):
+    parent = node.parent
+    if parent is None or _measure(node)[0] > MAX_DURATION_LENGTH:
         return False
-    return any(not isinstance(c, str) and _is_control_box(c) for c in node.parent.children)
+    if not _DURATION.match(_own_text(node, 100)):
+        return False
+    if id(parent) not in walk.controls:  # 부모마다 한 번만 훑는다
+        walk.controls[id(parent)] = any(
+            not isinstance(c, str) and _is_control_box(c) for c in parent.children
+        )
+    return walk.controls[id(parent)]
 
 
 def _is_post_title(node: _Node, walk: "_Walk") -> bool:
@@ -719,6 +732,7 @@ class _Walk:
         self.title_done = False
         self.cut = False
         self.openings: dict[int, set[int]] = {}  # 부모별 첫머리 자식
+        self.controls: dict[int, bool] = {}  # 부모에 단추 상자가 있는가
         self.mixed: dict[int, bool] = {}  # 부모에 글이 직접 섞여 있는가
         self.tables: dict[int, bool] = {}  # 데이터 표 판정 결과
         self.seen: set[str] = set()  # 이미 낸 문단(같은 문단을 두 번 내지 않는다)
@@ -860,7 +874,7 @@ def _serialize(node: _Node, walk: _Walk, depth: int = 0) -> None:
         return
     if node.tag in ("ul", "ol", "li") and _is_blank(node):
         return
-    if _is_control_box(node) or _is_player_time(node):
+    if _is_control_box(node) or _is_player_time(node, walk):
         return
     if _skip_block(node, walk):
         walk.skipped += _measure(node)[0]  # 버린 글자도 지나온 위치로 센다
