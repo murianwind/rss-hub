@@ -137,23 +137,16 @@ def _form(ctx, name, value):
     assert "value=" not in url_input.group(0)
 
 
-@then("웹훅 등록, 웹훅 수정, OpenRouter 키 칸은 비밀번호 칸이 아니고 가려진 글자 칸이다")
-def _masked_not_password(world, ctx):
-    models = world.client.get("/models", headers=BROWSER).text
-    pages = ctx.response.text + models
+@then("웹훅 등록, 웹훅 수정, OpenRouter 키 칸은 가림 없는 글자 칸이다")
+def _plain_secret_fields(world, ctx):
+    pages = ctx.response.text + world.client.get("/models", headers=BROWSER).text
     assert 'type="password"' not in pages
     for field_id in SECRET_FIELD_IDS:
         field = re.search(rf'<input[^>]*id="{field_id}"[^>]*>', pages)
         assert field is not None, field_id
-        for attribute in (
-            'type="text"',
-            'class="masked"',
-            'autocomplete="off"',
-            'autocorrect="off"',
-        ):
+        for attribute in ('type="text"', 'autocomplete="off"', 'autocorrect="off"'):
             assert attribute in field.group(0), (field_id, attribute)
-    css = world.client.get("/static/app.css").text
-    assert re.search(r"\.masked\s*\{[^}]*-webkit-text-security:\s*disc", css)
+        assert "masked" not in field.group(0), field_id
 
 
 @then("주소 칸에는 비워 두면 지금 주소를 그대로 쓴다는 안내가 있다")
