@@ -21,7 +21,7 @@ from tests.keywords.browser import BROWSER, post
 from tests.keywords.page import text_of
 from tests.keywords.store import set_poll_priority, stored_stats
 
-bind(globals(), "47_audit_fixes.feature", [f"AUD-{n:02d}" for n in range(1, 10)])
+bind(globals(), "47_audit_fixes.feature", [f"AUD-{n:02d}" for n in range(1, 11)])
 
 WEBHOOK = "https://discord.com/api/webhooks/{}/token{}"
 PAGE_URL = "https://blog.example.com/news"
@@ -171,6 +171,19 @@ def _confirmed_activity(world, ctx):
     assert stats.last_published.astimezone(ZoneInfo("Asia/Seoul")).date() == date(2026, 10, 16)
     activity = world.feeds.activity_by_key()[str(ctx.page_feed)]
     assert desired_checks(FeedRef(str(ctx.page_feed), "normal"), activity, slots=12) == 3
+
+
+# ---------- AUD-10 ----------
+
+
+@given(parsers.parse('서비스 시간대가 "{zone}"이다'))
+def _timezone(world, zone):
+    assert not world.parts.settings.update({"service_timezone": zone}).errors
+
+
+@then(parsers.parse("그 구독의 오늘 글 수는 {count:d}이다"))
+def _today_count(world, ctx, count):
+    assert stored_stats(world.parts.db, ctx.page_feed).target_date_count == count
 
 
 # ---------- AUD-04, AUD-05 ----------

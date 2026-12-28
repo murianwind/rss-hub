@@ -237,7 +237,7 @@ class CollectService:
         ]
         confirmed = self._articles.confirmed_dates(feed.id, unknown)
         published = (
-            confirmed.get(select_guid(entry))  # type: ignore[arg-type]
+            _local_time(confirmed.get(select_guid(entry)), local)  # type: ignore[arg-type]
             if _kind_of(entry, moment) == PUBLISHED_UNKNOWN
             else moment
             for entry, moment in examined
@@ -342,3 +342,8 @@ def _kind_of(entry: object, moment: datetime | None) -> str:
 def _noon(day: date, local: datetime) -> datetime:
     """날짜만 아는 값은 그날 낮 12시로 저장한다(하루 중 어느 때든 같은 날이다)."""
     return datetime.combine(day, time(12), tzinfo=local.tzinfo)
+
+
+def _local_time(moment: datetime | None, local: datetime) -> datetime | None:
+    """저장한 UTC 시각을 서비스 시간대로 바꾼다("오늘"은 그 시간대의 날짜로 센다)."""
+    return None if moment is None else moment.astimezone(local.tzinfo)
