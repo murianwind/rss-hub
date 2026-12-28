@@ -206,13 +206,6 @@ class CollectService:
             (entry, parse_entry_datetime(entry, config.timezone))
             for entry in result.entries[:limit]
         ]
-        # 발행일을 모르는 항목의 시각은 가져온 시각을 임시로 넣은 것이라 활동으로 세지 않는다
-        published = (
-            None if _kind_of(entry, moment) == PUBLISHED_UNKNOWN else moment
-            for entry, moment in examined
-        )
-        self._feeds.save_stats(feed.id, measure_activity(published, local, today))
-
         added = 0
         recorded = 0
         if feed.status == STATUS_BASELINE:
@@ -222,10 +215,34 @@ class CollectService:
             self._archive_recent(feed, examined, config.baseline_archive_count, local)
         else:
             added = self._store_todays_articles(feed, examined, today, local)
+        self._save_activity(feed, examined, today, local)  # 글을 저장한 뒤라야 발행일을 안다
         self._feeds.record_success(
             feed.id, etag=result.etag, last_modified=result.last_modified, activate=True
         )
         return added, recorded
+
+    def _save_activity(
+        self,
+        feed: Feed,
+        examined: Sequence[tuple[object, datetime | None]],
+        today: date,
+        local: datetime,
+    ) -> None:
+        """최근 글 수를 센다. 발행일을 모르는 항목의 시각은 가져온 시각을 임시로 넣은 것이라
+        쓰지 않고, 글 페이지에서 확인해 저장한 발행일이 있으면 그것을 센다."""
+        unknown = [
+            select_guid(entry)  # type: ignore[arg-type]
+            for entry, moment in examined
+            if _kind_of(entry, moment) == PUBLISHED_UNKNOWN
+        ]
+        confirmed = self._articles.confirmed_dates(feed.id, unknown)
+        published = (
+            confirmed.get(select_guid(entry))  # type: ignore[arg-type]
+            if _kind_of(entry, moment) == PUBLISHED_UNKNOWN
+            else moment
+            for entry, moment in examined
+        )
+        self._feeds.save_stats(feed.id, measure_activity(published, local, today))
 
     def _archive_recent(
         self,

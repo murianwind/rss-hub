@@ -147,6 +147,19 @@ class ArticleRepository:
             )
             return int(cursor.lastrowid or 0)
 
+    def confirmed_dates(self, feed_id: int, guids: Sequence[str]) -> dict[str, datetime]:
+        """저장한 글 가운데 발행일을 아는 것의 guid별 발행 시각."""
+        if not guids:
+            return {}
+        marks = ",".join("?" for _ in guids)
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                "SELECT guid, published_dt FROM articles "
+                f"WHERE feed_id = ? AND published_kind != ? AND guid IN ({marks})",
+                [feed_id, PUBLISHED_UNKNOWN, *guids],
+            ).fetchall()
+        return {row["guid"]: datetime.fromisoformat(row["published_dt"]) for row in rows}
+
     def add_archived(self, article: NewArticle) -> int | None:
         """첫 점검 때 뷰어에서 볼 최근 글을 보관한다. 이미 있는 글이면 None.
 

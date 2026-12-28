@@ -2,23 +2,26 @@
 
 import re
 import threading
+from datetime import date
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 from pytest_bdd import given, parsers, then, when
 
 from rss_hub.domain.routing import resolve_targets
+from rss_hub.domain.schedule import FeedRef, desired_checks
 from rss_hub.storage.deliveries import DeliveryRepository
 from tests.bdd.binding import bind
 from tests.fakes.discovery_fetcher import FakeDiscoveryFetcher
-from tests.fakes.page_html import listing, sample_items
+from tests.fakes.page_html import dated_article_html, listing, sample_items
 from tests.fakes.viewer_world import open_world
 from tests.keywords.backup import download_backup, edited, restore_backup
 from tests.keywords.browser import BROWSER, post
 from tests.keywords.page import text_of
 from tests.keywords.store import set_poll_priority, stored_stats
 
-bind(globals(), "47_audit_fixes.feature", [f"AUD-{n:02d}" for n in range(1, 9)])
+bind(globals(), "47_audit_fixes.feature", [f"AUD-{n:02d}" for n in range(1, 10)])
 
 WEBHOOK = "https://discord.com/api/webhooks/{}/token{}"
 PAGE_URL = "https://blog.example.com/news"
@@ -141,6 +144,33 @@ def _collect(world, ctx):
 @then("그 구독의 최근 7일 글 수와 오늘 글 수는 0이고 마지막 게시 시각은 없다")
 def _no_activity(world, ctx):
     assert stored_stats(world.parts.db, ctx.page_feed) == (0, 0, None)
+
+
+# ---------- AUD-09 ----------
+
+
+@given("목록에는 날짜가 없고 글 페이지에는 오늘 날짜가 있는 웹페이지 구독이 있다")
+def _undated_list_dated_articles(world, ctx, pages):
+    pages.pages[PAGE_URL] = listing(sample_items(3))
+    for n in range(1, 4):
+        meta = '<meta property="article:published_time" content="2026-10-16T09:00:00+09:00">'
+        pages.pages[f"{PAGE_URL}/post-{n}"] = dated_article_html(n, head=meta)
+    ctx.page_feed = world.feeds.add(PAGE_URL, "날짜는 글에 있는 사이트", kind="page")
+
+
+@when("그 구독을 두 번 수집한다")
+def _collect_twice(world, ctx):
+    _collect(world, ctx)
+    _collect(world, ctx)
+
+
+@then("그 구독의 최근 7일 글 수와 오늘 글 수는 3이고 마지막 게시 시각은 오늘이다")
+def _confirmed_activity(world, ctx):
+    stats = stored_stats(world.parts.db, ctx.page_feed)
+    assert (stats.recent_count_7d, stats.target_date_count) == (3, 3)
+    assert stats.last_published.astimezone(ZoneInfo("Asia/Seoul")).date() == date(2026, 10, 16)
+    activity = world.feeds.activity_by_key()[str(ctx.page_feed)]
+    assert desired_checks(FeedRef(str(ctx.page_feed), "normal"), activity, slots=12) == 3
 
 
 # ---------- AUD-04, AUD-05 ----------
@@ -287,6 +317,9 @@ def _send_body(world, ctx, way, size):
         content = iter([body[:1000], body[1000:]])
     elif way == "거짓 머리글":
         headers["content-length"] = "1"
+    if way == "멀티파트":  # 파일 올리기가 아닌 경로에 파일을 실어 보낸다
+        ctx.response = world.client.post("/settings", files={"f": ("a", body)}, headers=BROWSER)
+        return
     ctx.response = world.client.post("/settings", content=content, headers=headers)
 
 
