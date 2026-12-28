@@ -11,13 +11,13 @@
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from rss_hub.domain.delivery import SendOutcome, classify_status, pause_after_send, retry_wait
 from rss_hub.domain.error_log import KIND_DELIVER
 from rss_hub.domain.message import article_url, build_message
-from rss_hub.domain.routing import resolve_targets
+from rss_hub.domain.routing import Target, resolve_targets
 from rss_hub.domain.topics import Topic, match_topic
 from rss_hub.services.activity_log import NO_ACTIVITY, ActivityRecorder
 from rss_hub.services.alerts import AlertService
@@ -27,18 +27,57 @@ from rss_hub.services.ports import SendResult, WebhookSender
 from rss_hub.services.settings import AppSettings, SettingsService
 from rss_hub.storage.articles import STATUS_READY, Article, ArticleRepository
 from rss_hub.storage.deliveries import (
+    STATUS_FAILED_PERMANENT,
     STATUS_PENDING,
     STATUS_SENT,
     Delivery,
     DeliveryRepository,
 )
-from rss_hub.storage.feeds import FeedRepository
+from rss_hub.storage.feeds import Feed, FeedRepository
 from rss_hub.storage.topics import TopicRepository
 
 logger = logging.getLogger(__name__)
 
 MAX_ARTICLES_PER_RUN = 25
 MAX_CONSECUTIVE_FAILURES = 3
+
+
+def plan_delivery(
+    article: Article,
+    feed: Feed,
+    topics: list[Topic],
+    flags: Mapping[int, tuple[str, bool]],
+    *,
+    category_webhook_id: int | None,
+    default_webhook_id: int | None,
+) -> tuple[dict[int, tuple[str, ...]], tuple[Target, ...]]:
+    """(해당한 주제별 일치 키워드, 발송 목적지). 보낼 때와 상태 화면이 같은 기준을 쓴다."""
+    matches: dict[int, tuple[str, ...]] = {}
+    for topic in topics:
+        source, rejected = flags.get(topic.id, ("auto", False))
+        if rejected:
+            continue  # 싫어요로 뺀 주제로는 보내지 않는다
+        hits = match_topic(topic, article.llm_topics, article.title, article.content_html)
+        if hits is not None:
+            matches[topic.id] = hits
+        elif source == "manual":
+            matches[topic.id] = ()  # 사용자가 직접 넣은 글은 키워드나 LLM과 상관없이 해당한다
+    targets = resolve_targets(
+        feed_webhook_id=feed.webhook_id,
+        category_webhook_id=category_webhook_id,
+        default_webhook_id=default_webhook_id,
+        topic_webhooks=[(t.id, t.webhook_id) for t in topics if t.id in matches],
+    )
+    return matches, targets
+
+
+def is_refused(targets: Sequence[Target], deliveries: Sequence[Delivery]) -> bool:
+    """웹훅이 거부해 더 보낼 곳이 없는 글인지. 아직 기록이 없는 목적지가 있으면 아니다."""
+    states = {(d.webhook_id, d.purpose): d.status for d in deliveries}
+    found = [states.get((t.webhook_id, t.purpose)) for t in targets]
+    return STATUS_FAILED_PERMANENT in found and all(
+        f in (STATUS_SENT, STATUS_FAILED_PERMANENT) for f in found
+    )
 
 
 @dataclass(frozen=True)
@@ -148,22 +187,13 @@ class DeliveryService:
         feed = self._feeds.get(article.feed_id)
         if feed is None:
             return False
-        flags = self._topics.flags_for(article.id)  # 사용자가 싫어요로 뺀 것과 "주제로" 넣은 것
-        matches = {}
-        for topic in topics:
-            source, rejected = flags.get(topic.id, ("auto", False))
-            if rejected:
-                continue  # 싫어요로 뺀 주제로는 보내지 않는다
-            hits = match_topic(topic, article.llm_topics, article.title, article.content_html)
-            if hits is not None:
-                matches[topic.id] = hits
-            elif source == "manual":
-                matches[topic.id] = ()  # 사용자가 직접 넣은 글은 키워드나 LLM과 상관없이 해당한다
-        targets = resolve_targets(
-            feed_webhook_id=feed.webhook_id,
+        matches, targets = plan_delivery(
+            article,
+            feed,
+            topics,
+            self._topics.flags_for(article.id),
             category_webhook_id=self._feeds.category_webhook_id(feed.category_id),
             default_webhook_id=config.webhook_default_id,
-            topic_webhooks=[(t.id, t.webhook_id) for t in topics if t.id in matches],
         )
         if not targets:
             state.no_default_webhook = True

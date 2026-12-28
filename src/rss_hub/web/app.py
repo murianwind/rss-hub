@@ -81,6 +81,7 @@ from rss_hub.web.ui import (
     qs,
     sprite,
 )
+from rss_hub.web.uploads import LimitBody
 
 logger = logging.getLogger(__name__)
 
@@ -239,6 +240,7 @@ def create_app(
             error_log=error_log,
             activity_log=activity_log,
             deliveries=DeliveryRepository(database, app_clock),
+            topics=topics,
             runner=lambda: app.state.runner,
         )
     )
@@ -352,6 +354,7 @@ def create_app(
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
+    app.add_middleware(LimitBody)  # 뒤에 붙이는 보호 미들웨어가 바깥에서 먼저 확인한다
     _install_protection(app)
 
     _add_service_routes(

@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 
 from rss_hub.storage.articles import ArticleRepository
 from rss_hub.storage.reader import ONLY_BOOKMARKS, ReaderRepository
+from rss_hub.web.forms import Form
 from rss_hub.web.live import sidebar_state
 from rss_hub.web.ui import safe_path, with_toast
 
@@ -19,19 +20,17 @@ def build_reading_router(*, articles: ArticleRepository, reader: ReaderRepositor
         return RedirectResponse(with_toast(safe_path(next_value, default), toast), status_code=303)
 
     @router.post("/a/{article_id}/bookmark")
-    async def bookmark(request: Request, article_id: int) -> Response:
+    def bookmark(request: Request, article_id: int, form: Form) -> Response:
         if articles.get(article_id) is None:
             return PlainTextResponse("글을 찾을 수 없습니다", status_code=404)
-        form = await request.form()
         on = form.get("on") == "1"
         articles.set_bookmark(article_id, on)
         return back(form.get("next"), f"/a/{article_id}", "bookmarked" if on else "unbookmarked")
 
     @router.post("/a/{article_id}/read")
-    async def read_state(request: Request, article_id: int) -> Response:
+    def read_state(request: Request, article_id: int, form: Form) -> Response:
         if articles.get(article_id) is None:
             return PlainTextResponse("글을 찾을 수 없습니다", status_code=404)
-        form = await request.form()
         unread = form.get("state") == "unread"
         if unread:
             articles.mark_unread(article_id)
@@ -42,9 +41,8 @@ def build_reading_router(*, articles: ArticleRepository, reader: ReaderRepositor
         )
 
     @router.post("/ui/read-state")
-    async def read_state_json(request: Request) -> Response:
+    def read_state_json(request: Request, form: Form) -> Response:
         """목록의 읽음 버튼: 화면을 다시 불러오지 않고 상태만 바꾸고 사이드바 개수를 돌려준다."""
-        form = await request.form()
         raw, state = str(form.get("id", "")), str(form.get("state", ""))
         if not (raw.isascii() and raw.isdigit()) or state not in ("read", "unread"):
             return JSONResponse({"ok": False}, status_code=400)
@@ -59,9 +57,8 @@ def build_reading_router(*, articles: ArticleRepository, reader: ReaderRepositor
         )
 
     @router.post("/ui/bookmark")
-    async def bookmark_json(request: Request) -> Response:
+    def bookmark_json(request: Request, form: Form) -> Response:
         """목록의 북마크 버튼: 화면을 다시 불러오지 않고 상태만 바꾸고 사이드바 개수를 돌려준다."""
-        form = await request.form()
         raw, on = str(form.get("id", "")), form.get("on")
         if not (raw.isascii() and raw.isdigit()) or on not in ("0", "1"):
             return JSONResponse({"ok": False}, status_code=400)
@@ -73,9 +70,8 @@ def build_reading_router(*, articles: ArticleRepository, reader: ReaderRepositor
         )
 
     @router.post("/ui/auto-read")
-    async def auto_read(request: Request) -> Response:
+    def auto_read(request: Request, form: Form) -> Response:
         """스크롤로 지나간 글을 읽음 처리한다. 읽지 않음으로 고정한 글은 건드리지 않는다."""
-        form = await request.form()
         parts = [p.strip() for p in str(form.get("ids", "")).split(",") if p.strip()]
         if (
             not parts
@@ -89,8 +85,7 @@ def build_reading_router(*, articles: ArticleRepository, reader: ReaderRepositor
         )
 
     @router.post("/reader/mark-read")
-    async def mark_all_read(request: Request) -> Response:
-        form = await request.form()
+    def mark_all_read(request: Request, form: Form) -> Response:
         kind = str(form.get("kind", "all"))
         ident = str(form.get("ident", ""))
         if kind not in SCOPE_KINDS or (

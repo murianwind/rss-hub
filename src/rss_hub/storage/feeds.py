@@ -1,6 +1,8 @@
 """피드 저장소: 피드, 점검 결과, 활동 통계."""
 
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -139,12 +141,23 @@ class FeedRepository:
         except sqlite3.IntegrityError as error:
             raise DuplicateFeedError(url) from error
 
-    def set_feed_webhook(self, feed_id: int, webhook_id: int | None) -> bool:
+    @contextmanager
+    def _joined(self, conn: sqlite3.Connection | None) -> Iterator[sqlite3.Connection]:
+        """받은 연결이 있으면 그 트랜잭션에 참여하고, 없으면 새로 연다."""
+        if conn is not None:
+            yield conn
+            return
+        with self._db.connect() as opened:
+            yield opened
+
+    def set_feed_webhook(
+        self, feed_id: int, webhook_id: int | None, *, conn: sqlite3.Connection | None = None
+    ) -> bool:
         """피드의 웹훅을 지정하거나(None이면 해제) 한다. 그런 피드가 없으면 False.
 
         카테고리에 속한 피드는 지정할 수 없다. 카테고리에서 빠지면 다시 지정할 수 있다.
         """
-        with self._db.connect() as conn:
+        with self._joined(conn) as conn:
             row = conn.execute("SELECT category_id FROM feeds WHERE id = ?", (feed_id,)).fetchone()
             if row is None:
                 return False
@@ -159,12 +172,14 @@ class FeedRepository:
             conn.execute("UPDATE feeds SET webhook_id = ? WHERE id = ?", (webhook_id, feed_id))
             return True
 
-    def set_feed_category(self, feed_id: int, category_id: int | None) -> bool:
+    def set_feed_category(
+        self, feed_id: int, category_id: int | None, *, conn: sqlite3.Connection | None = None
+    ) -> bool:
         """피드를 카테고리에 넣거나(None이면 뺀다) 한다. 그런 피드가 없으면 False.
 
         웹훅이 지정된 피드는 카테고리에 넣을 수 없다(먼저 웹훅 지정을 해제해야 한다).
         """
-        with self._db.connect() as conn:
+        with self._joined(conn) as conn:
             row = conn.execute("SELECT webhook_id FROM feeds WHERE id = ?", (feed_id,)).fetchone()
             if row is None:
                 return False
@@ -215,6 +230,7 @@ class FeedRepository:
     def get_or_create_category(self, name: str) -> tuple[int, bool]:
         """이름이 같은 카테고리가 있으면 그것을, 없으면 만든다. (id, 새로 만들었는지)"""
         with self._db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")  # 같은 이름을 동시에 만들지 않게 확인부터 잠근다
             row = conn.execute("SELECT id FROM categories WHERE name = ?", (name,)).fetchone()
             if row is not None:
                 return int(row["id"]), False
@@ -265,14 +281,20 @@ class FeedRepository:
             return conn.execute("DELETE FROM feeds WHERE id = ?", (feed_id,)).rowcount > 0
 
     def change_feed_url(
-        self, feed_id: int, url: str, site_url: str | None = None, kind: str | None = None
+        self,
+        feed_id: int,
+        url: str,
+        site_url: str | None = None,
+        kind: str | None = None,
+        *,
+        conn: sqlite3.Connection | None = None,
     ) -> bool:
         """피드 주소를 바꾼다(주소는 이미 검증된 것). 다른 피드와 겹치면 DuplicateFeedError.
 
         다른 피드를 가리킬 수 있어서 검증값(etag)과 오류 기록을 지우고 첫 점검 전 상태로 돌린다.
         첫 점검은 기준선만 기록하므로 예전 글이 알림으로 쏟아지지 않는다.
         """
-        with self._db.connect() as conn:
+        with self._joined(conn) as conn:
             try:
                 cursor = conn.execute(
                     "UPDATE feeds SET url = ?, url_key = ?, etag = NULL, last_modified = NULL, "
@@ -284,14 +306,45 @@ class FeedRepository:
                 raise DuplicateFeedError(url) from error
             return cursor.rowcount > 0
 
-    def update_feed(self, feed_id: int, edit: FeedEdit) -> bool:
+    def update_feed(
+        self, feed_id: int, edit: FeedEdit, *, conn: sqlite3.Connection | None = None
+    ) -> bool:
         """이름, 머리말 이모지, 최대 검사 항목 수를 고친다. 피드가 없으면 False."""
-        with self._db.connect() as conn:
+        with self._joined(conn) as conn:
             cursor = conn.execute(
                 "UPDATE feeds SET name = ?, emoji = ?, max_entries = ? WHERE id = ?",
                 (edit.name, edit.emoji, edit.max_entries, feed_id),
             )
             return cursor.rowcount > 0
+
+    def save_edit(
+        self,
+        feed_id: int,
+        edit: FeedEdit,
+        *,
+        category_id: int | None,
+        webhook_id: int | None,
+        url: str | None = None,
+        site_url: str | None = None,
+        kind: str | None = None,
+    ) -> None:
+        """피드 설정(이름, 이모지, 최대 항목 수, 카테고리, 웹훅, 주소)을 한 트랜잭션으로 저장한다.
+
+        url이 None이면 주소는 그대로 둔다. 하나라도 규칙에 어긋나면 예외를 내고 아무것도 바꾸지
+        않는다(FeedRuleError, DuplicateFeedError).
+        """
+        with self._db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")  # 확인한 뒤 저장하기 전에 다른 쓰기가 끼지 않게 한다
+            self.update_feed(feed_id, edit, conn=conn)
+            # 규칙에 걸리지 않도록 비우는 쪽을 먼저 처리한다
+            if category_id is None:
+                self.set_feed_category(feed_id, None, conn=conn)
+                self.set_feed_webhook(feed_id, webhook_id, conn=conn)
+            else:
+                self.set_feed_webhook(feed_id, None, conn=conn)
+                self.set_feed_category(feed_id, category_id, conn=conn)
+            if url is not None:
+                self.change_feed_url(feed_id, url, site_url, kind, conn=conn)
 
     def record_success(
         self, feed_id: int, *, etag: str | None, last_modified: str | None, activate: bool

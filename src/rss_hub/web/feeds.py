@@ -8,7 +8,6 @@ from datetime import datetime, timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from fastapi import APIRouter, Request, Response
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
@@ -35,7 +34,7 @@ from rss_hub.storage.feeds import (
     FeedRuleError,
 )
 from rss_hub.storage.overview import OverviewRepository
-from rss_hub.web.forms import id_or_none
+from rss_hub.web.forms import Form, id_or_none
 from rss_hub.web.panels import render_panel
 from rss_hub.web.ui import done, done_after_delete, safe_return
 
@@ -253,11 +252,10 @@ def build_feed_router(
     # ---------- 개별 등록 ----------
 
     @router.post("/feeds/discover", response_class=HTMLResponse)
-    async def discover(request: Request) -> Response:
-        form = await request.form()
+    def discover(request: Request, form: Form) -> Response:
         request.state.feeds_next = str(form.get("next", ""))  # 오류 화면도 같은 필터로
         url = str(form.get("url", ""))
-        result = await run_in_threadpool(registration.discover, url)
+        result = registration.discover(url)
         if form.get("pick"):  # 피드 설정의 주소 "변경": 후보만 조각으로 돌려준다(등록하지 않는다)
             return templates.TemplateResponse(request, "_pick_results.html", {"result": result})
         return add_panel(
@@ -270,12 +268,10 @@ def build_feed_router(
         )
 
     @router.post("/feeds/register", response_class=HTMLResponse)
-    async def register(request: Request) -> Response:
-        form = await request.form()
+    def register(request: Request, form: Form) -> Response:
         request.state.feeds_next = str(form.get("next", ""))  # 오류 화면도 같은 필터로
         url = str(form.get("url", ""))
-        result = await run_in_threadpool(
-            registration.register,
+        result = registration.register(
             url,
             name=str(form.get("name", "")),
             category_id=id_or_none(form.get("category_id")),
@@ -295,12 +291,11 @@ def build_feed_router(
     # ---------- 설정 한 번에 저장(패널) ----------
 
     @router.post("/feeds/{feed_id}/settings", response_class=HTMLResponse)
-    async def save_settings(request: Request, feed_id: int) -> Response:
+    def save_settings(request: Request, feed_id: int, form: Form) -> Response:
         """이름, 주소, 이모지, 최대 항목 수, 카테고리, 웹훅을 한 번에 저장한다.
 
         바꾸기 전에 입력과 규칙을 모두 확인해서, 규칙에 어긋나면 아무것도 바꾸지 않는다.
         """
-        form = await request.form()
         request.state.feeds_next = str(form.get("next", ""))  # 오류 화면도 같은 필터로
         feed = feeds.get(feed_id)
         if feed is None:
@@ -324,22 +319,21 @@ def build_feed_router(
         new_site: str | None = None
         new_kind: str | None = None
         if url_changed:  # RSS가 있는지 먼저 보고, 없으면 글 목록 페이지로 본다(바꾸기 전에)
-            resolved = await run_in_threadpool(registration.resolve, url, str(form.get("kind", "")))
+            resolved = registration.resolve(url, str(form.get("kind", "")))
             if resolved.error:
                 message = f"새 주소를 확인하지 못했습니다: {resolved.error}"
                 return page(request, error=message, status_code=400)
             new_site, new_kind = resolved.site_url, resolved.kind
         try:
-            feeds.update_feed(feed_id, values)
-            # 규칙에 걸리지 않도록 비우는 쪽을 먼저 처리한다
-            if category_id is None:
-                feeds.set_feed_category(feed_id, None)
-                feeds.set_feed_webhook(feed_id, webhook_id)
-            else:
-                feeds.set_feed_webhook(feed_id, None)
-                feeds.set_feed_category(feed_id, category_id)
-            if url_changed:
-                feeds.change_feed_url(feed_id, url, site_url=new_site, kind=new_kind)
+            feeds.save_edit(
+                feed_id,
+                values,
+                category_id=category_id,
+                webhook_id=webhook_id,
+                url=url if url_changed else None,
+                site_url=new_site,
+                kind=new_kind,
+            )
         except (FeedRuleError, DuplicateFeedError) as error:
             message = (
                 error.message if isinstance(error, FeedRuleError) else "이미 구독 중인 피드입니다"
@@ -350,8 +344,7 @@ def build_feed_router(
     # ---------- 삭제 ----------
 
     @router.post("/feeds/{feed_id}/delete", response_class=HTMLResponse)
-    async def delete(request: Request, feed_id: int) -> Response:
-        form = await request.form()
+    def delete(request: Request, feed_id: int, form: Form) -> Response:
         request.state.feeds_next = str(form.get("next", ""))  # 오류 화면도 같은 필터로
         if form.get("confirm") != "yes":
             return page(request, error=CONFIRM_MESSAGE, status_code=400)

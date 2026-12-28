@@ -4,7 +4,6 @@ from collections.abc import Sequence
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
@@ -29,6 +28,7 @@ from rss_hub.storage.models import (
     ModelRepository,
     RunInfo,
 )
+from rss_hub.web.forms import Form
 from rss_hub.web.setting_groups import keys_of, sections
 from rss_hub.web.ui import done
 
@@ -191,8 +191,7 @@ def build_model_router(
         return progress_view(run, models.calls(run.id) if run else ())
 
     @router.post("/models/settings", response_class=HTMLResponse)
-    async def save_limits(request: Request) -> Response:
-        form = await request.form()
+    def save_limits(request: Request, form: Form) -> Response:
         submitted = {k: str(v) for k, v in form.items() if k in limit_keys}
         result = settings.update(submitted)
         if result.errors:
@@ -200,14 +199,13 @@ def build_model_router(
         return done(form, "/models?saved=1", "saved")
 
     @router.post("/settings/openrouter-key", response_class=HTMLResponse)
-    async def save_key(request: Request) -> Response:
-        form = await request.form()
+    def save_key(request: Request, form: Form) -> Response:
         candidate = str(form.get("openrouter_key", "")).strip()
         wants_json = "application/json" in request.headers.get("accept", "")
         kind, message = (
             ("error", "값이 비어 있음")
             if not candidate
-            else _key_result(await run_in_threadpool(llm_client.check_key, candidate))
+            else _key_result(llm_client.check_key(candidate))
         )
         saved = kind == "ok"
         if saved:
@@ -219,16 +217,15 @@ def build_model_router(
         return page(request, test_result=(kind, message))
 
     @router.post("/settings/openrouter-key/delete", response_class=HTMLResponse)
-    async def delete_key(request: Request) -> Response:
-        form = await request.form()
+    def delete_key(request: Request, form: Form) -> Response:
         if form.get("confirm") != "yes":
             return page(request, error=DELETE_CONFIRM_MESSAGE, status_code=400)
         settings.delete_openrouter_key()
         return done(form, "/models?saved=1", "saved")
 
     @router.post("/models/scan", response_class=HTMLResponse)
-    async def scan(request: Request) -> Response:
-        report = await run_in_threadpool(scanner.scan)
+    def scan(request: Request) -> Response:
+        report = scanner.scan()
         if not report.ok:
             return page(request, error=report.error, status_code=502)
         parts = [f"무료 텍스트 모델 {len(report.models)}개"]
@@ -246,8 +243,7 @@ def build_model_router(
         return page(request, notice=notice)
 
     @router.post("/models/benchmark", response_class=HTMLResponse)
-    async def benchmark(request: Request) -> Response:
-        form = await request.form()
+    def benchmark(request: Request, form: Form) -> Response:
         result = runner.start([str(v) for v in form.getlist("models")])
         if result.status == "started":
             return RedirectResponse("/models?started=1", status_code=303)
@@ -256,14 +252,13 @@ def build_model_router(
         )
 
     @router.post("/models/benchmark/cancel", response_class=HTMLResponse)
-    async def cancel_benchmark(request: Request) -> Response:
+    def cancel_benchmark(request: Request) -> Response:
         if runner.cancel():
             return RedirectResponse("/models?cancelling=1", status_code=303)
         return page(request, notice="실행 중인 벤치마크가 없습니다.")
 
     @router.post("/models/apply", response_class=HTMLResponse)
-    async def apply(request: Request) -> Response:
-        form = await request.form()
+    def apply(request: Request, form: Form) -> Response:
         if form.get("confirm") != "yes":
             return page(request, error=CONFIRM_MESSAGE, status_code=400)
         result = chain.apply([str(v) for v in form.getlist("chain")])

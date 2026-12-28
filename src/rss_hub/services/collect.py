@@ -206,10 +206,6 @@ class CollectService:
             (entry, parse_entry_datetime(entry, config.timezone))
             for entry in result.entries[:limit]
         ]
-        self._feeds.save_stats(
-            feed.id, measure_activity((moment for _, moment in examined), local, today)
-        )
-
         added = 0
         recorded = 0
         if feed.status == STATUS_BASELINE:
@@ -219,10 +215,34 @@ class CollectService:
             self._archive_recent(feed, examined, config.baseline_archive_count, local)
         else:
             added = self._store_todays_articles(feed, examined, today, local)
+        self._save_activity(feed, examined, today, local)  # 글을 저장한 뒤라야 발행일을 안다
         self._feeds.record_success(
             feed.id, etag=result.etag, last_modified=result.last_modified, activate=True
         )
         return added, recorded
+
+    def _save_activity(
+        self,
+        feed: Feed,
+        examined: Sequence[tuple[object, datetime | None]],
+        today: date,
+        local: datetime,
+    ) -> None:
+        """최근 글 수를 센다. 발행일을 모르는 항목의 시각은 가져온 시각을 임시로 넣은 것이라
+        쓰지 않고, 글 페이지에서 확인해 저장한 발행일이 있으면 그것을 센다."""
+        unknown = [
+            select_guid(entry)  # type: ignore[arg-type]
+            for entry, moment in examined
+            if _kind_of(entry, moment) == PUBLISHED_UNKNOWN
+        ]
+        confirmed = self._articles.confirmed_dates(feed.id, unknown)
+        published = (
+            _local_time(confirmed.get(select_guid(entry)), local)  # type: ignore[arg-type]
+            if _kind_of(entry, moment) == PUBLISHED_UNKNOWN
+            else moment
+            for entry, moment in examined
+        )
+        self._feeds.save_stats(feed.id, measure_activity(published, local, today))
 
     def _archive_recent(
         self,
@@ -322,3 +342,8 @@ def _kind_of(entry: object, moment: datetime | None) -> str:
 def _noon(day: date, local: datetime) -> datetime:
     """날짜만 아는 값은 그날 낮 12시로 저장한다(하루 중 어느 때든 같은 날이다)."""
     return datetime.combine(day, time(12), tzinfo=local.tzinfo)
+
+
+def _local_time(moment: datetime | None, local: datetime) -> datetime | None:
+    """저장한 UTC 시각을 서비스 시간대로 바꾼다("오늘"은 그 시간대의 날짜로 센다)."""
+    return None if moment is None else moment.astimezone(local.tzinfo)

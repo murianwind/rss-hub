@@ -5,6 +5,7 @@ from fastapi.responses import PlainTextResponse
 
 from rss_hub.storage.feeds import FeedRepository, FeedRuleError
 from rss_hub.storage.ordering import OrderRepository
+from rss_hub.web.forms import Form
 
 
 def _ids(raw: object) -> list[int]:
@@ -16,15 +17,13 @@ def build_ordering_router(*, orders: OrderRepository, feeds: FeedRepository) -> 
     router = APIRouter()
 
     @router.post("/ui/reorder")
-    async def reorder(request: Request) -> Response:
-        form = await request.form()
+    def reorder(request: Request, form: Form) -> Response:
         if not orders.set_order(str(form.get("kind", "")), _ids(form.get("ids"))):
             return PlainTextResponse("순서를 저장하지 못했습니다", status_code=400)
         return PlainTextResponse("ok")
 
     @router.post("/ui/move-feed")
-    async def move_feed(request: Request) -> Response:
-        form = await request.form()
+    def move_feed(request: Request, form: Form) -> Response:
         feed_raw, category_raw = str(form.get("feed_id", "")), str(form.get("category_id", ""))
         if not feed_raw.isascii() or not feed_raw.isdigit():
             return PlainTextResponse("피드를 찾을 수 없음", status_code=400)

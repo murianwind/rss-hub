@@ -8,12 +8,14 @@
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from starlette.datastructures import UploadFile
 
 from rss_hub.domain.importing import MAX_UPLOAD_BYTES, PRESETS, STATUS_NEW, ImportFileError
 from rss_hub.services.importer import ImportChoices, ImportService, PreviewExpired
+from rss_hub.web.forms import Form, LargeForm
 from rss_hub.web.uploads import BAD_LENGTH, UploadRejected, read_upload_form
 
 # 멀티파트 형식의 머리말과 경계 문자열 몫으로 5MB에 더해 주는 여유
@@ -54,7 +56,8 @@ def build_import_router(importer: ImportService, templates: Jinja2Templates) -> 
         finally:
             await form.close()  # 업로드 임시 파일을 바로 닫는다(수거를 기다리지 않는다)
         try:
-            stored = importer.preview(filename, data)
+            # DB 잠금을 기다릴 수 있어서 이벤트 루프 밖에서 읽는다
+            stored = await run_in_threadpool(importer.preview, filename, data)
         except ImportFileError as error:
             return page(request, error=error.message, status_code=400)
 
@@ -67,8 +70,7 @@ def build_import_router(importer: ImportService, templates: Jinja2Templates) -> 
         return templates.TemplateResponse(request, "import_preview.html", context)
 
     @router.post("/import/confirm", response_class=HTMLResponse)
-    async def confirm(request: Request) -> Response:
-        form = await request.form(max_fields=5000)
+    def confirm(request: Request, form: LargeForm) -> Response:
         token = str(form.get("token", ""))
         try:
             preview_data = importer.load(token)
@@ -89,8 +91,7 @@ def build_import_router(importer: ImportService, templates: Jinja2Templates) -> 
         return templates.TemplateResponse(request, "import_done.html", {"result": result})
 
     @router.post("/import/cancel", response_class=HTMLResponse)
-    async def cancel(request: Request) -> Response:
-        form = await request.form()
+    def cancel(request: Request, form: Form) -> Response:
         importer.cancel(str(form.get("token", "")))
         return RedirectResponse("/import?cancelled=1", status_code=303)
 
