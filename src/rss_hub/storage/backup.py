@@ -124,6 +124,9 @@ class BackupRepository:
                     conn.execute("DELETE FROM alert_log WHERE kind GLOB ?", (f"{prefix}*",))
                 for table in TABLE_ORDER:
                     self._insert(conn, table, tables.get(table, []), webhook)
+                # "매 슬롯 점검"은 화면에서 없앤 값이다. 마이그레이션(11, 22)은 다시 돌지 않으므로
+                # 옛 백업의 값을 여기서 자동 배정으로 돌린다
+                conn.execute("UPDATE feeds SET poll_priority = 'normal'")
                 for role in ROLES:
                     name = document["roles"].get(role)
                     if name is None:

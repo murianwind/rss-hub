@@ -227,6 +227,7 @@ class BenchmarkRunner:
         self._models = models
         self._spawn = spawn
         self._cancel = threading.Event()
+        self._starting = threading.Lock()
 
     def start(self, model_ids: Sequence[str]) -> StartResult:
         chosen = list(dict.fromkeys(model_ids))
@@ -237,10 +238,11 @@ class BenchmarkRunner:
         known = {e.id for e in self._models.catalog()}
         if any(model not in known for model in chosen):
             return StartResult("invalid", message="목록에 없는 모델이 있습니다. 먼저 스캔하세요")
-        if self._models.running_run() is not None:
-            return StartResult("busy", message="이미 벤치마크가 실행 중입니다")
-        self._cancel.clear()
-        run_id = self._models.start_run(len(chosen) * len(SAMPLES), chosen)
+        with self._starting:  # 동시에 두 번 눌러도 확인과 시작 사이에 끼지 않게 한다
+            if self._models.running_run() is not None:
+                return StartResult("busy", message="이미 벤치마크가 실행 중입니다")
+            self._cancel.clear()
+            run_id = self._models.start_run(len(chosen) * len(SAMPLES), chosen)
         self._spawn(lambda: self._execute(run_id, chosen))
         return StartResult("started", run_id)
 

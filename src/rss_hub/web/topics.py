@@ -1,7 +1,6 @@
 """주제 알림 화면: 주제 목록, 추가, 수정, 삭제."""
 
 from fastapi import APIRouter, Request, Response
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
@@ -11,7 +10,7 @@ from rss_hub.services.settings import SettingsService
 from rss_hub.services.topic_probe import ProbeResult, TopicProbe
 from rss_hub.storage.topics import TopicRepository
 from rss_hub.web.feedback import WARNINGS
-from rss_hub.web.forms import id_or_none
+from rss_hub.web.forms import Form, id_or_none
 from rss_hub.web.ui import done, done_after_delete
 
 
@@ -55,15 +54,13 @@ def build_topic_router(
         return page(request, notice=notice, error=WARNINGS.get(warn, ""))
 
     @router.post("/topics/probe", response_class=HTMLResponse)
-    async def probe_topics(request: Request) -> Response:
-        form = await request.form()
+    def probe_topics(request: Request, form: Form) -> Response:
         title, body = str(form.get("title", "")), str(form.get("body", ""))
-        result = await run_in_threadpool(probe.run, title, body)
+        result = probe.run(title, body)
         return page(request, probe_result=result, probe_input=(title, body))
 
     @router.post("/topics/add", response_class=HTMLResponse)
-    async def add_topic(request: Request) -> Response:
-        form = await request.form()
+    def add_topic(request: Request, form: Form) -> Response:
         try:
             fields = validate_topic_fields(
                 str(form.get("name", "")),
@@ -79,8 +76,7 @@ def build_topic_router(
         return done(form, "/topics?saved=1", "saved")
 
     @router.post("/topics/{topic_id}/update", response_class=HTMLResponse)
-    async def update_topic(request: Request, topic_id: int) -> Response:
-        form = await request.form()
+    def update_topic(request: Request, topic_id: int, form: Form) -> Response:
         try:
             current = topics.get(topic_id)
             # 설명 칸은 OpenRouter 키가 있을 때만 보인다. 칸이 없으면 있던 설명을 그대로 둔다
@@ -98,8 +94,7 @@ def build_topic_router(
         return done(form, "/topics?saved=1", "saved")
 
     @router.post("/topics/{topic_id}/delete", response_class=HTMLResponse)
-    async def delete_topic(request: Request, topic_id: int) -> Response:
-        form = await request.form()
+    def delete_topic(request: Request, topic_id: int, form: Form) -> Response:
         if form.get("confirm") != "yes":
             return page(request, error="삭제 확인이 필요합니다", status_code=400)
         if not topics.delete(topic_id):

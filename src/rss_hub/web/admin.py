@@ -6,7 +6,6 @@ from datetime import UTC, datetime, tzinfo
 from typing import Any, Protocol
 
 from fastapi import APIRouter, Request, Response
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
@@ -16,6 +15,7 @@ from rss_hub.domain.error_log import KIND_LABELS, SORT_LABELS, SORT_RECENT
 from rss_hub.domain.settings_rules import SettingError, normalize_base_url
 from rss_hub.domain.summary import summary_order
 from rss_hub.services.clock import Clock
+from rss_hub.services.deliver import is_refused, plan_delivery
 from rss_hub.services.ports import WebhookSender
 from rss_hub.services.settings import SettingsService
 from rss_hub.storage.activity_log import ActivityLogRepository
@@ -25,6 +25,8 @@ from rss_hub.storage.error_log import ErrorLogRepository
 from rss_hub.storage.feeds import FeedRepository
 from rss_hub.storage.job_runs import STATUS_RUNNING, JobRunRepository
 from rss_hub.storage.llm_usage import LlmUsageRepository
+from rss_hub.storage.topics import TopicRepository
+from rss_hub.web.forms import Form
 from rss_hub.web.setting_groups import SETTINGS_ACCORDIONS, keys_of, sections
 from rss_hub.web.ui import ago, done, until
 
@@ -140,6 +142,7 @@ def build_admin_router(
     error_log: ErrorLogRepository,
     activity_log: ActivityLogRepository,
     deliveries: DeliveryRepository,
+    topics: TopicRepository,
     runner: Callable[[], JobStarter | None] = lambda: None,
 ) -> APIRouter:
     router = APIRouter()
@@ -247,7 +250,11 @@ def build_admin_router(
         has_key = service.has_openrouter_key()
         feed_names = {f.id: f.name for f in feeds.list_all()}
         now = clock.now()
-        waiting_ready = articles.list_by_status(STATUS_READY, PENDING_SHOWN)
+        refused = _refused_articles(articles, feeds, topics, deliveries, config.webhook_default_id)
+        refused_ids = {article.id for article, _ in refused}
+        waiting_ready = [
+            a for a in articles.list_by_status(STATUS_READY) if a.id not in refused_ids
+        ][:PENDING_SHOWN]
         attempts = deliveries.pending_attempts([a.id for a in waiting_ready])
         waiting_collected = summary_order(articles.list_by_status(STATUS_COLLECTED))
         pending = {
@@ -267,6 +274,17 @@ def build_admin_router(
                     note=_attempt_note(attempts.get(a.id)),
                 )
                 for a in waiting_ready
+            ],
+            "refused": [
+                _pending_row(
+                    a,
+                    feed_names,
+                    now,
+                    config.timezone,
+                    why="웹훅이 거부해 더 보내지 않음",
+                    note=f"{error} · 웹훅 지정을 바꾸면 새 목적지로 보냅니다",
+                )
+                for a, error in refused[:PENDING_SHOWN]
             ],
             STATUS_COLLECTED: [
                 _pending_row(
@@ -297,7 +315,8 @@ def build_admin_router(
             for e in service.audit_log()
         ]
         context: dict[str, Any] = {
-            "ready_count": counts.get(STATUS_READY, 0),
+            "ready_count": counts.get(STATUS_READY, 0) - len(refused),
+            "refused_count": len(refused),
             "collected_count": counts.get(STATUS_COLLECTED, 0),
             **_llm_today(usage, clock),
             "feed_count": len(feed_names),
@@ -348,8 +367,7 @@ def build_admin_router(
         return render_settings(request, notice="저장했습니다" if saved else "")
 
     @router.post("/settings", response_class=HTMLResponse)
-    async def save_settings(request: Request) -> Response:
-        form = await request.form()
+    def save_settings(request: Request, form: Form) -> Response:
         submitted = {k: str(v) for k, v in form.items() if k in settings_keys}
         result = service.update(submitted)
         if result.errors:
@@ -363,8 +381,7 @@ def build_admin_router(
         return render_discord(request, notice="저장했습니다" if saved else "", editing=edit)
 
     @router.post("/discord/settings", response_class=HTMLResponse)
-    async def save_alert_settings(request: Request) -> Response:
-        form = await request.form()
+    def save_alert_settings(request: Request, form: Form) -> Response:
         submitted = {k: str(v) for k, v in form.items() if k in alert_keys}
         result = service.update(submitted)
         if result.errors:
@@ -374,8 +391,7 @@ def build_admin_router(
         return done(form, "/discord?saved=1", "saved")
 
     @router.post("/settings/webhooks", response_class=HTMLResponse)
-    async def add_webhook(request: Request) -> Response:
-        form = await request.form()
+    def add_webhook(request: Request, form: Form) -> Response:
         name = str(form.get("name", ""))
         try:
             service.add_webhook(name, str(form.get("url", "")))
@@ -384,9 +400,8 @@ def build_admin_router(
         return done(form, "/discord?saved=1", "saved")
 
     @router.post("/settings/webhooks/{webhook_id}/edit", response_class=HTMLResponse)
-    async def edit_webhook(request: Request, webhook_id: int) -> Response:
+    def edit_webhook(request: Request, webhook_id: int, form: Form) -> Response:
         """이름과 주소를 바꾼다. 주소 칸이 비어 있으면 지금 주소를 그대로 쓴다."""
-        form = await request.form()
         name = str(form.get("name", ""))
         try:
             found = service.update_webhook(webhook_id, name, str(form.get("url", "")))
@@ -403,15 +418,14 @@ def build_admin_router(
         return done(form, "/discord?saved=1", "saved")
 
     @router.post("/settings/webhooks/{webhook_id}/delete", response_class=HTMLResponse)
-    async def delete_webhook(request: Request, webhook_id: int) -> Response:
-        form = await request.form()
+    def delete_webhook(request: Request, webhook_id: int, form: Form) -> Response:
         if form.get("confirm") != "yes":
             return error_page(request, "webhook", CONFIRM_MESSAGE)
         service.delete_webhook(webhook_id)
         return done(form, "/discord?saved=1", "saved")
 
     @router.post("/settings/webhooks/{webhook_id}/test", response_class=HTMLResponse)
-    async def test_webhook(request: Request, webhook_id: int) -> Response:
+    def test_webhook(request: Request, webhook_id: int) -> Response:
         """선택한 웹훅으로 시험 메시지 한 건만 보낸다. 결과 화면에 웹훅 주소는 나타나지 않는다."""
         url = service.get_webhook_url(webhook_id)
         name = next((w.name for w in service.list_webhooks() if w.id == webhook_id), "")
@@ -419,8 +433,7 @@ def build_admin_router(
             return render_discord(
                 request, status_code=404, test_result=("error", "웹훅을 찾을 수 없습니다")
             )
-        result = await run_in_threadpool(
-            sender.send,
+        result = sender.send(
             url,
             f"✅ RSS Hub 시험 메시지입니다. 웹훅 '{name}'이 정상으로 연결되었습니다.",
         )
@@ -432,8 +445,7 @@ def build_admin_router(
         return render_discord(request, test_result=("error", f"실패: '{name}' {reason}"))
 
     @router.post("/settings/webhook-roles", response_class=HTMLResponse)
-    async def save_roles(request: Request) -> Response:
-        form = await request.form()
+    def save_roles(request: Request, form: Form) -> Response:
         try:
             service.set_webhook_roles(
                 default_id=_parse_role(str(form.get("default_id", ""))),
@@ -531,6 +543,38 @@ def _activity_log_context(
         "activity_sort": chosen_sort,
         "activity_sorts": list(activity_rules.SORT_LABELS.items()),
     }
+
+
+def _refused_articles(
+    articles: ArticleRepository,
+    feeds: FeedRepository,
+    topics: TopicRepository,
+    deliveries: DeliveryRepository,
+    default_webhook_id: int | None,
+) -> list[tuple[Article, str]]:
+    """웹훅이 거부해 더 보내지 않는 ready 글과 마지막 오류(오래된 글부터)."""
+    recorded = deliveries.refused_in(STATUS_READY)
+    if not recorded:
+        return []
+    by_id = {f.id: f for f in feeds.list_all()}
+    all_topics = topics.list_all()
+    found = []
+    for article in articles.list_by_status(STATUS_READY):
+        feed = by_id.get(article.feed_id)
+        if article.id not in recorded or feed is None:
+            continue
+        _, targets = plan_delivery(
+            article,
+            feed,
+            all_topics,
+            topics.flags_for(article.id),
+            category_webhook_id=feeds.category_webhook_id(feed.category_id),
+            default_webhook_id=default_webhook_id,
+        )
+        if is_refused(targets, recorded[article.id]):
+            errors = [d.last_error for d in recorded[article.id] if d.last_error]
+            found.append((article, errors[-1] if errors else ""))
+    return found
 
 
 def _pending_row(

@@ -83,9 +83,9 @@ def groups(html):
 
 
 @contextmanager
-def open_world(tmp_path, *, fetcher=None):
+def open_world(tmp_path, *, fetcher=None, page_fetcher=None):
     """실행 중인 앱과 World. fetcher를 주면 피드 수집기로 쓰고 world.fetcher로도 꺼내 쓴다."""
-    parts, client = start_app(tmp_path, feed_fetcher=fetcher)
+    parts, client = start_app(tmp_path, feed_fetcher=fetcher, page_fetcher=page_fetcher)
     with client:
         world = World(parts)
         world.fetcher = fetcher

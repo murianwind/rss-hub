@@ -6,6 +6,7 @@
 - 미리보기와 확정 사이에 같은 피드가 생겼으면 오류가 아니라 중복으로 센다.
 """
 
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -66,6 +67,7 @@ class ImportService:
         self._feeds = feeds
         self._staging = staging
         self._clock = clock
+        self._confirming = threading.Lock()
 
     def preview(self, filename: str, data: bytes) -> StoredPreview:
         """파일을 읽어서 미리보기를 만들고 보관한다. 구독 목록은 바꾸지 않는다."""
@@ -87,7 +89,10 @@ class ImportService:
 
     def confirm(self, token: str, choices: ImportChoices | None = None) -> ImportResult:
         """미리보기의 신규 피드를 등록한다. 한 번 쓴 토큰은 다시 쓸 수 없다."""
-        choices = choices or ImportChoices()
+        with self._confirming:  # 같은 미리보기를 동시에 두 번 확정하지 않게 한다
+            return self._confirm(token, choices or ImportChoices())
+
+    def _confirm(self, token: str, choices: ImportChoices) -> ImportResult:
         preview = self.load(token)
         created = 0
         duplicate = preview.duplicate_count

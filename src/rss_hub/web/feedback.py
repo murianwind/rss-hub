@@ -13,6 +13,7 @@ from rss_hub.domain.topics import TopicInputError, validate_topic_fields
 from rss_hub.services.keyword_suggestions import KIND_ADD, KIND_REMOVE
 from rss_hub.storage.articles import ArticleRepository
 from rss_hub.storage.topics import TopicRepository
+from rss_hub.web.forms import Form
 from rss_hub.web.ui import safe_path
 
 ACTIONS = ("reject", "restore", "add")
@@ -36,13 +37,14 @@ def build_feedback_router(*, topics: TopicRepository, articles: ArticleRepositor
     # ---------- 글 하나에 대한 버튼 ----------
 
     @router.post("/a/{article_id}/topics/{topic_id}/{action}")
-    async def decide(request: Request, article_id: int, topic_id: int, action: str) -> Response:
+    def decide(
+        request: Request, article_id: int, topic_id: int, action: str, form: Form
+    ) -> Response:
         if action not in ACTIONS:
             return PlainTextResponse("알 수 없는 동작입니다", status_code=404)
         topic = topics.get(topic_id)
         if articles.get(article_id) is None or topic is None:
             return PlainTextResponse("글이나 주제를 찾을 수 없습니다", status_code=404)
-        form = await request.form()
         if action == "reject":
             topics.reject(article_id, topic_id)
         elif action == "restore":
@@ -54,11 +56,10 @@ def build_feedback_router(*, topics: TopicRepository, articles: ArticleRepositor
     # ---------- 키워드 개선 제안(주제 카드 안에서 보여 준다) ----------
 
     @router.post("/topics/{topic_id}/keywords/{action}")
-    async def change_keyword(request: Request, topic_id: int, action: str) -> Response:
+    def change_keyword(request: Request, topic_id: int, action: str, form: Form) -> Response:
         topic = topics.get(topic_id)
         if topic is None or action not in ("add", "remove"):
             return PlainTextResponse("주제를 찾을 수 없습니다", status_code=404)
-        form = await request.form()
         keyword = str(form.get("keyword", "")).strip()
         current = list(topic.keywords)
         if action == "add":
@@ -81,9 +82,8 @@ def build_feedback_router(*, topics: TopicRepository, articles: ArticleRepositor
         return RedirectResponse("/topics?saved=1", status_code=303)
 
     @router.post("/topics/{topic_id}/suggestions/dismiss")
-    async def dismiss_suggestion(request: Request, topic_id: int) -> Response:
+    def dismiss_suggestion(request: Request, topic_id: int, form: Form) -> Response:
         """제안 하나를 지운다. 지운 제안은 같은 단어가 다시 제안되지 않는다."""
-        form = await request.form()
         kind, keyword = str(form.get("kind", "")), str(form.get("keyword", "")).strip()
         if kind not in (KIND_ADD, KIND_REMOVE) or not keyword:
             return PlainTextResponse("알 수 없는 제안입니다", status_code=400)

@@ -12,7 +12,6 @@ from datetime import datetime, tzinfo
 from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Request, Response
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
@@ -29,6 +28,7 @@ from rss_hub.storage.feeds import FeedRepository
 from rss_hub.storage.reader import ONLY_BOOKMARKS, ONLY_UNREAD, PER_PAGE, ReaderRepository
 from rss_hub.storage.topics import TopicRepository
 from rss_hub.web.articles import is_web_link
+from rss_hub.web.forms import Form
 from rss_hub.web.ui import is_preview_request, list_url, safe_path, with_toast
 
 SNIPPET_LENGTH = 140
@@ -290,13 +290,12 @@ def build_reader_router(
         return templates.TemplateResponse(request, "article.html", context)
 
     @router.post("/a/{article_id}/fulltext")
-    async def refetch_fulltext(request: Request, article_id: int) -> Response:
+    def refetch_fulltext(request: Request, article_id: int, form: Form) -> Response:
         """전문을 다시 가져온다(원문 페이지가 바뀌었거나 앞서 실패했을 때)."""
-        form = await request.form()
         article = articles.get(article_id)
         if article is None:
             return not_found(request, Scope("all"))
-        result = await run_in_threadpool(fulltext.ensure, article, force=True)
+        result = fulltext.ensure(article, force=True)
         target = safe_path(form.get("next"), f"/a/{article_id}")
         return RedirectResponse(
             with_toast(target, "fulltext" if result.state == "ok" else "fulltext_failed"),
@@ -304,13 +303,12 @@ def build_reader_router(
         )
 
     @router.post("/a/{article_id}/retranslate")
-    async def retranslate_article(request: Request, article_id: int) -> Response:
+    def retranslate_article(request: Request, article_id: int, form: Form) -> Response:
         """제목 번역과 요약을 모델에 다시 요청한다(한국어가 아닌 글만)."""
-        form = await request.form()
         article = articles.get(article_id)
         if article is None:
             return not_found(request, Scope("all"))
-        result = await run_in_threadpool(retranslate.run, article)
+        result = retranslate.run(article)
         target = safe_path(form.get("next"), f"/a/{article_id}")
         return RedirectResponse(
             with_toast(target, RETRANSLATE_TOASTS[result.state]), status_code=303

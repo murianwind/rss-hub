@@ -206,9 +206,12 @@ class CollectService:
             (entry, parse_entry_datetime(entry, config.timezone))
             for entry in result.entries[:limit]
         ]
-        self._feeds.save_stats(
-            feed.id, measure_activity((moment for _, moment in examined), local, today)
+        # 발행일을 모르는 항목의 시각은 가져온 시각을 임시로 넣은 것이라 활동으로 세지 않는다
+        published = (
+            None if _kind_of(entry, moment) == PUBLISHED_UNKNOWN else moment
+            for entry, moment in examined
         )
+        self._feeds.save_stats(feed.id, measure_activity(published, local, today))
 
         added = 0
         recorded = 0

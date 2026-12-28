@@ -100,6 +100,20 @@ class DeliveryRepository:
             ).fetchall()
         return [_delivery(row) for row in rows]
 
+    def refused_in(self, article_status: str) -> dict[int, list[Delivery]]:
+        """그 상태의 글 가운데 웹훅이 거부한 목적지가 있는 글마다, 그 글의 발송 기록 모두."""
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                "SELECT d.* FROM deliveries d JOIN articles a ON a.id = d.article_id "
+                "WHERE a.status = ? AND EXISTS (SELECT 1 FROM deliveries p "
+                "WHERE p.article_id = d.article_id AND p.status = ?) ORDER BY d.id",
+                (article_status, STATUS_FAILED_PERMANENT),
+            ).fetchall()
+        found: dict[int, list[Delivery]] = {}
+        for row in rows:
+            found.setdefault(row["article_id"], []).append(_delivery(row))
+        return found
+
     def pending_attempts(self, article_ids: Sequence[int]) -> dict[int, tuple[int, str]]:
         """글마다 (못 보낸 발송의 가장 많은 시도 횟수, 마지막 오류). 시도한 적 없는 글은 뺀다."""
         if not article_ids:
